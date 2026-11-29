@@ -27,6 +27,10 @@ on:
                 description: Seconds any one suite may take before it is a failure.
                 type: number
                 default: 300
+            timeout-minutes:
+                description: Minutes the whole validate job may run before GitHub cancels it. 0 is the platform maximum (360).
+                type: number
+                default: 30
             godot:
                 description: >-
                     False for a repository that is not a Godot project (the launcher,
@@ -123,7 +127,7 @@ permissions:
 jobs:
     validate:
         runs-on: ubuntu-latest
-        timeout-minutes: 30
+        timeout-minutes: ${{ inputs.timeout-minutes || 360 }}
         steps:
             - name: Check out the project
               uses: actions/checkout@v4
