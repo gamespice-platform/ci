@@ -614,5 +614,35 @@ class GdPerf(unittest.TestCase):
         self.assertIn("FAIL gd-perf addons/: addons/gs_x/hot_x.gd::more::string_build", out)
 
 
+class TextureMemory(unittest.TestCase):
+    @staticmethod
+    def png_header(w, h, color_type):
+        import struct
+        return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">IIBB", w, h, 8, color_type) + b"\0" * 7
+
+    def make(self, mode, side=4096):
+        d = project({"assets/a.png.import": '[remap]\nimporter="texture"\n[params]\ncompress/mode=%d\nmipmaps/generate=false\n' % mode,
+                     "addons/x/b.png.import": '[remap]\nimporter="texture"\n[params]\ncompress/mode=0\n'})
+        for rel in ("assets/a.png", "addons/x/b.png"):
+            with open(os.path.join(d, rel), "wb") as fh:
+                fh.write(self.png_header(side, side, 2))
+        return d
+
+    def test_lossless_large_texture_fails(self):
+        rc, out = run("check-texture-memory.py", self.make(0))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("assets/a.png 49152", out)
+        self.assertNotIn("addons/", out)
+
+    def test_vram_compressed_or_small_passes(self):
+        self.assertEqual(run("check-texture-memory.py", self.make(2))[0], 0)
+        self.assertEqual(run("check-texture-memory.py", self.make(0, side=1024))[0], 0)
+
+    def test_baseline_holds_known_entry(self):
+        d = self.make(0)
+        self.assertEqual(run("check-texture-memory.py", "--init", d)[0], 0)
+        self.assertEqual(run("check-texture-memory.py", d)[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

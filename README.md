@@ -110,6 +110,7 @@ Opt in with `hygiene: true`. Each gate has a shrink-only baseline under `ci/effi
 | `check-comments.py` | Comment blocks over 3 lines, banners, commented-out code and history (dates, "found by"). |
 | `check-logging.py` | A `const CHANNEL` in a file that never logs, `push_warning` calls, and runtime `print` (examples, tools and editor scripts are exempt). |
 | `check-markdown-wrap.py` | Paragraphs hard-wrapped over several lines in a `.md`. |
+| `check-texture-memory.py` | A texture of 2048 px or more whose `.import` is not VRAM compressed (`compress/mode` 2 or 4): the fleet's importer defaults keep 3D textures lossless, 4 to 8 times the memory. |
 | `check-suite-checks.py` | A suite whose `const CHECKS` differs from the total in its last log. |
 | `check-generated.py` | A generated file that differs from what its command in `ci/generated.tsv` produces. |
 | `check-web-size.py` | A web build file over its budget in `ci/web-budget.tsv`. |

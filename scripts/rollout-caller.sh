@@ -46,6 +46,7 @@ if [ -n "$gd" ]; then
     init check-suite-checks.py suite-checks
 fi
 init check-markdown-wrap.py markdown-wrap
+[ -f "$repo/project.godot" ] && init check-texture-memory.py texture-memory
 
 smoke="$repo/ci/perf/smoke.json"
 if [ ! -e "$smoke" ] && [ -f "$repo/project.godot" ]; then
