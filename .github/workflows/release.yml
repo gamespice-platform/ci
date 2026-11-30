@@ -120,7 +120,7 @@ jobs:
               uses: actions/checkout@v4
               with:
                   repository: gamespice-platform/cloud
-                  ref: f62394ff4faf40ad235d54ba65452fbfec67c160
+                  ref: 88a1f86a3ddf943471a404e235f885dea50c2b79
                   token: ${{ secrets.DEPS_TOKEN || github.token }}
                   path: gs-cloud
 
