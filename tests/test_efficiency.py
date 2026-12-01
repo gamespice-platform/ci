@@ -638,6 +638,16 @@ class TextureMemory(unittest.TestCase):
         self.assertEqual(run("check-texture-memory.py", self.make(2))[0], 0)
         self.assertEqual(run("check-texture-memory.py", self.make(0, side=1024))[0], 0)
 
+    def test_vram_audit_apply_converts_and_reports(self):
+        d = self.make(0, side=1024)
+        rc, out = run("texture-vram-audit.py", "--min-side", "512", "--skip", "^$", d)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("assets/a.png", out)
+        self.assertIn("compress/mode=0", open(os.path.join(d, "assets/a.png.import")).read())
+        rc, out = run("texture-vram-audit.py", "--min-side", "512", "--skip", "^$", "--apply", d)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("compress/mode=2", open(os.path.join(d, "assets/a.png.import")).read())
+
     def test_baseline_holds_known_entry(self):
         d = self.make(0)
         self.assertEqual(run("check-texture-memory.py", "--init", d)[0], 0)
