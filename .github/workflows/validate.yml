@@ -247,6 +247,12 @@ jobs:
             - name: Scripts load by path, not uid://
               run: python3 gs-ci/scripts/check-no-uid-loads.py project
 
+            # Every content.lock.json pin must still be served by the CDN with the pinned manifest hash
+            # (fc-weapons 1.3.0 vanished and FC drew stand-in weapons). Offline is a skip, never a red;
+            # behind-latest is a warning. GS_LOCK_SERVED=off skips.
+            - name: Pinned packs are still served
+              run: python3 gs-ci/scripts/check-lock-served.py project
+
             - name: No Valve-origin files in the tracked tree
               run: python3 -I gs-cloud/tools/check_valve_files.py --git project
 
