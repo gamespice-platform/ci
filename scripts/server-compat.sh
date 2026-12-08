@@ -35,6 +35,9 @@
 #   DEPS_TOKEN    optional; read access for private repositories (never printed)
 #   GS_OWNER     default gamespice-platform (the addons; repositories drop the gs- prefix)
 #   GAME_OWNER    default zees-games     (zee-gs-weapons, the addon that is not)
+#   SERVER_COMPAT_OUT  optional directory: the server ref it judged against is written to
+#                 <dir>/ref and its addons.lock to <dir>/addons.lock (scripts/check-pack-boot.sh
+#                 boots the pack on exactly that server, so the choice is made once, here)
 set -uo pipefail
 
 INPUT="${1:-}"
@@ -139,6 +142,12 @@ for candidate in ordered:
 if lock_text is None:
     print(f"  FAIL  no {repo} release pins a client build exported from its own lock", file=sys.stderr)
     sys.exit(1)
+
+out_dir = os.environ.get("SERVER_COMPAT_OUT", "")
+if out_dir:
+    os.makedirs(out_dir, exist_ok=True)
+    open(os.path.join(out_dir, "ref"), "w").write(ref + "\n")
+    open(os.path.join(out_dir, "addons.lock"), "w").write(lock_text)
 
 lock = {}
 for line in lock_text.splitlines():

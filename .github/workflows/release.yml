@@ -78,6 +78,15 @@ on:
                     of its own. See scripts/server-compat.sh.
                 type: boolean
                 default: true
+            pack-boot:
+                description: >-
+                    With `pack` and `server-compat`, boot the pack mounted on a host built at the
+                    addons.lock tags of the gs-server-deploy release server-compat judged against
+                    (gs-cloud's pack_boot_probe, as publish_pack.sh does): a script that does not
+                    compile, a class_name the host owns or a scene that does not load refuses the
+                    release. Only a game pack (game.yml). See scripts/check-pack-boot.sh.
+                type: boolean
+                default: true
             host-lock:
                 description: >-
                     With `pack`, path (relative to the caller's checkout) of the addons.lock
@@ -268,10 +277,25 @@ jobs:
               if: inputs.pack && inputs.server-compat
               env:
                   DEPS_TOKEN: ${{ secrets.DEPS_TOKEN }}
+                  SERVER_COMPAT_OUT: ${{ runner.temp }}/server-compat
               run: |
                   set -euo pipefail
                   for zip in "$RUNNER_TEMP"/dist/*-pack.zip; do
                       gs-ci/scripts/server-compat.sh "$zip"
+                  done
+            # The 0.1.46 gap: a pack whose script did not compile passed every gate above
+            # (they read text and requires.json) and was released. Boots it on the server
+            # server-compat just judged against. A pack that cannot be judged fails too.
+            - name: The pack boots on a released server
+              if: inputs.pack && inputs.server-compat && inputs.pack-boot
+              env:
+                  DEPS_TOKEN: ${{ secrets.DEPS_TOKEN }}
+                  SERVER_COMPAT_OUT: ${{ runner.temp }}/server-compat
+              run: |
+                  set -euo pipefail
+                  for zip in "$RUNNER_TEMP"/dist/*-pack.zip; do
+                      gs-ci/scripts/check-pack-boot.sh "$zip" --compat-out "$SERVER_COMPAT_OUT" \
+                          --gs-cloud "$GITHUB_WORKSPACE/gs-cloud"
                   done
             - name: Attach it to the release
               env:
