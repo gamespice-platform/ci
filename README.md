@@ -2,14 +2,33 @@ The checks and release packaging that every project in the [GameSpice](https://g
 
 This is the shared CI of the GameSpice family, MIT licensed and built with Claude Code. Its own scripts have Python tests under `tests/`. The games in [Zee's Games](https://zeesgames.com) run on live servers, and every one of them is checked and released by these workflows.
 
-## First 10 minutes
+## Install / Getting started
 
 1. Add the `ci.yml` below to your repository.
 2. Reproduce it locally with [Running the scripts yourself](#running-the-scripts-yourself): import, parse every script, run the suites.
 3. Push. A failing check names the script and the line.
 4. To release, push a tag such as `v1.2.3`. `release.yml` packages it (see [Releases](#releases)).
 
+```yaml
+jobs:
+    validate:
+        uses: gamespice-platform/ci/.github/workflows/validate.yml@v1
+```
+
 `@v1` is a floating tag. It always points at the newest `v1.x.y`, so a project on `@v1` gets fixes with no edit. Pin a full tag such as `@v1.3.5` for a build that cannot change under you. In a game, `./game.sh test` runs the same steps CI does.
+
+## What it does
+
+| Feature | State |
+| --- | --- |
+| `validate.yml`: import, parse every script, run the suites under a timeout | Works, runs on every Zee's Games repository |
+| Standing checks: no JavaScript string evaluation, no Valve-origin files, Windows-safe names | Works |
+| `release.yml`: addon zip, game tarball with `SHA256SUMS`, optional game pack | Works |
+| `release-maps.yml`: one pack per map | Works |
+| Pinned Godot runtime (`godot.pin`, SHA512 checked) | Works |
+| Hygiene gates (comments, logging, markdown wrap, texture memory, web size) with shrink-only baselines | Works, opt in with `hygiene: true` |
+| Profile check (`profiles: true`) | Works, opt in |
+| README `## Status` check | Advisory only: warns, never fails |
 
 ## Calling it
 
@@ -166,6 +185,14 @@ A reusable workflow in a private repository can only be called by repositories o
 Zee's Games is a collection of games I made on GameSpice, for demonstration and for fun. They show what the platform can do, and they run on live servers you can join. Anybody can create games on GameSpice, and everything in the family is its own repository and can be used separately from the games.
 
 Every repository in the family, the games and the addons alike, calls these workflows from its own `ci.yml`, so a game cannot ship without passing them. It is not vendored into `addons/`. The whole collection is at [zeesgames.com](https://zeesgames.com).
+
+## Documentation
+
+- [`docs/design.md`](docs/design.md): the design of the workflows and scripts.
+- [`docs/ci-speedups.md`](docs/ci-speedups.md): CI and test speedups.
+- [`docs/efficiency-rollout.md`](docs/efficiency-rollout.md): turning the efficiency gates on and scheduling the nightly report.
+- [`docs/web-template.md`](docs/web-template.md): the custom web export template.
+- [`docs/history.md`](docs/history.md): what changed and why.
 
 ## Status
 
