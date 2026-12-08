@@ -44,6 +44,17 @@ on:
                     it needs DEPS_TOKEN when the project declares addons.
                 type: boolean
                 default: false
+            bundle:
+                description: >-
+                    Also attach <name>-<version>-bundle.zip and .tar.gz: the tracked tree
+                    with every addon it links copied in at the exact commit resolved, plus
+                    REQUIRED_ADDONS.md and README-FIRST.txt, so it opens in a stock Godot
+                    with no bootstrap. Gated by a headless import and parse of the unzipped
+                    bundle. Content packs stay on the CDN. Needs DEPS_TOKEN when the project
+                    declares private addons. A game the site syncs keeps `pack: true` too,
+                    or the sync has no -pack.zip to pick.
+                type: boolean
+                default: false
             pack-exclude-dirs:
                 description: >-
                     Directory names, space-separated, left out of the pack on top of
@@ -85,7 +96,7 @@ on:
                 default: ''
         secrets:
             DEPS_TOKEN:
-                description: Reads the private addons the project declares. Only `pack` needs it.
+                description: Reads the private addons the project declares. Only `pack` and `bundle` need it.
                 required: false
 
 permissions:
@@ -94,7 +105,8 @@ permissions:
 jobs:
     release:
         runs-on: ubuntu-latest
-        timeout-minutes: 15
+        # A bundle gate imports the whole game a second time, unpacked from the zip.
+        timeout-minutes: ${{ inputs.bundle && 45 || 15 }}
         steps:
             - name: Check out the tagged commit
               uses: actions/checkout@v4
@@ -148,7 +160,7 @@ jobs:
             # re-imported and a .glb without its imported form loads as nothing. The
             # same four steps validate.yml runs, for the same reasons given there.
             - name: Install the runtime's shared libraries
-              if: inputs.pack
+              if: inputs.pack || inputs.bundle
               run: |
                   pkgs="libfontconfig1 libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6"
                   missing=""
@@ -159,13 +171,13 @@ jobs:
                   fi
 
             - name: Restore the runtime
-              if: inputs.pack
+              if: inputs.pack || inputs.bundle
               uses: actions/cache@v4
               with:
                   path: ~/.godot-ci
                   key: godot-${{ hashFiles('gs-ci/godot.pin') }}
             - name: Fetch and verify the runtime
-              if: inputs.pack
+              if: inputs.pack || inputs.bundle
               run: |
                   version="$(gs-ci/scripts/fetch-godot.sh --version)"
                   GODOT="$(gs-ci/scripts/fetch-godot.sh --dest ~/.godot-ci/$version)"
@@ -173,7 +185,7 @@ jobs:
                   "$GODOT" --version
 
             - name: Resolve the addons this project declares
-              if: inputs.pack
+              if: inputs.pack || inputs.bundle
               env:
                   DEPS_TOKEN: ${{ secrets.DEPS_TOKEN }}
               run: gs-ci/scripts/resolve-deps.sh project
@@ -204,6 +216,28 @@ jobs:
                   gs-ci/scripts/package.sh project "${{ steps.v.outputs.version }}" \
                       --out "$RUNNER_TEMP/dist" \
                       --name "${{ github.event.repository.name }}" "${args[@]}"
+
+            # After package.sh, which writes the tarball this starts from; it rewrites
+            # SHA256SUMS over everything in dist/.
+            - name: Build the bundle
+              if: inputs.bundle
+              env:
+                  GS_CLOUD: ${{ github.workspace }}/gs-cloud
+              run: |
+                  gs-ci/scripts/package-bundle.sh project "${{ steps.v.outputs.version }}" \
+                      --out "$RUNNER_TEMP/dist" \
+                      --name "${{ github.event.repository.name }}"
+
+            # The newcomer's path, run before the release exists: unzip into an empty
+            # directory, check every declared addon is there as real files, import, and
+            # parse the game's own scripts against the bundled addons.
+            - name: The bundle opens in a stock Godot
+              if: inputs.bundle
+              run: |
+                  set -euo pipefail
+                  for zip in "$RUNNER_TEMP"/dist/*-bundle.zip; do
+                      gs-ci/scripts/check-bundle.sh "$zip"
+                  done
 
             # GH_REPO is not belt and braces, it is the whole thing working. `gh`
             # works out which repository it is talking to from the git remote of the

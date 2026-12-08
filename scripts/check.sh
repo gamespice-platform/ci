@@ -17,6 +17,9 @@
 #                 dozens of rounds can take 15-25 minutes on a slower box) needs
 #                 SUITE_TIMEOUT=1800 locally, or `suite-timeout: 1800` in CI.
 #   PARSE_PER_FILE  set to force the old one-process-per-script parse pass
+#   PARSE_SCRIPTS   a file listing the scripts to parse (paths relative to the project),
+#                 instead of git's tracked set; check-bundle.sh passes the game's own
+#                 scripts of a bundle whose addons are copies, not links
 #
 # THE TIMEOUT IS LOAD BEARING, NOT TIDINESS. A scene whose script fails to parse
 # HANGS rather than failing: the identifier does not resolve, the scene never loads,
@@ -72,7 +75,9 @@ ran=0
 ## there too -- but a COPIED one would not be, which is why git is preferred when it
 ## can answer.
 project_scripts() {
-    if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if [ -n "${PARSE_SCRIPTS:-}" ]; then
+        sort "$PARSE_SCRIPTS"
+    elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         git ls-files '*.gd' | sort
     else
         find . -name '*.gd' -not -path './.godot/*' -not -path './.deps/*' \

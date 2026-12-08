@@ -90,7 +90,7 @@ The callers still pass `GS_DEPS_TOKEN`. It is normally empty and `resolve-deps.s
 | `profiles` | `false` | Check every `cfg/` profile against its schema. |
 | `perf` | `false` | Run the perf smoke against `ci/perf/smoke.json`. |
 
-`release.yml` takes `version` (empty means take it from the tag, the only value that cannot disagree with what was pushed) and `prerelease`. A game also passes `pack: true` (and `pack-exclude-dirs` for folders beyond `addons examples tools screenshots images .github`).
+`release.yml` takes `version` (empty means take it from the tag, the only value that cannot disagree with what was pushed) and `prerelease`. A game also passes `pack: true` (and `pack-exclude-dirs` for folders beyond `addons examples tools screenshots images .github`). `bundle: true` adds the download that opens in a stock Godot (see [Releases](#releases)).
 
 ## What it checks
 
@@ -112,6 +112,7 @@ Auto-detection runs `examples/*.tscn` whose name contains `selftest` or starts w
 | Addon | A zip of `addons/<name>/` only, so it installs by unpacking at a project root. `plugin.cfg`'s version is stamped from the tag in the artifact, never committed. |
 | Game or other | The tracked tree as a tarball, built with `git archive` so gitignored addon links are not shipped. |
 | Game with `pack: true` | Also `<name>-<version>-pack.zip`: the tracked tree without `addons/`, plus the imported outputs its `.import` markers name (moved to `_imported/`), and a `requires.json` of the addon API levels it needs, so an older client refuses it before mounting. |
+| Game with `bundle: true` | Also `<name>-<version>-bundle.zip` and `.tar.gz`: the tracked tree with every linked addon copied in at the commit resolved (no symlinks, no `.git`), `REQUIRED_ADDONS.md` (addon, repository, ref, commit, licence) and `README-FIRST.txt` (install Godot 4.7, unzip, open, play). Content packs stay on the CDN. Built by `scripts/package-bundle.sh`; `scripts/check-bundle.sh` unzips it into an empty directory, imports and parses it before the release exists. Refuses `*-source` and `zed` repositories, Valve-origin files and symlinks. |
 | Maps repository | `release-maps.yml` makes one pack per map: it checks the game out beside the maps, imports, and runs `scripts/package-subpacks.sh`. Inputs are `game`, and optionally `maps-dir`, `link-at` and `game-ref`. |
 
 Every release carries a `SHA256SUMS`. Before a release is created, `scripts/check-pack-static.py` refuses a pack that carries a pre-rename `dot_*` addon or `Dot*` class, one uid owned twice, or (input `pack-deny`, a regex) a matching text file; then `scripts/server-compat.sh` checks that the newest `gs-server-deploy` release can run the pack. A game that needs an addon API level no server release has yet fails here. `server-compat: false` opts out. `host-lock: <path>` (with `pack`, a path in the caller's checkout to the host's `addons.lock`) judges `requires.floor.json` against the levels that lock pins; a missing or empty lock fails the release, and leaving it empty changes nothing. A release does not publish to the content origin and does not sign anything. The signing key lives in one deployment on purpose.
