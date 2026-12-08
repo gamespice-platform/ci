@@ -260,9 +260,9 @@ jobs:
             - name: Floors cover the addon levels the code uses
               run: python3 gs-ci/scripts/check-floor-uses.py project
 
-            # Public repositories end their README with `## Status: work in progress`. Advisory:
+            # Public repositories have one `## Status` section directly above the licence in their README. Advisory:
             # a warning, never a red run.
-            - name: README ends with the work-in-progress status section
+            - name: README has one Status section above the licence
               continue-on-error: true
               run: python3 gs-ci/scripts/check-readme-status.py project
 

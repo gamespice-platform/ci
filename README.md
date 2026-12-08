@@ -105,7 +105,7 @@ Every release carries a `SHA256SUMS`. Before a release is created, `scripts/chec
 
 Opt in with `hygiene: true`. Each gate has a shrink-only baseline under `ci/efficiency/`, made with `--init` and lowered with `--update`. Existing debt never fails; only new violations do.
 
-`check-readme-status.py` is advisory and runs in every `validate` run: it warns when a README lacks the final `## Status: work in progress` section or has a section after it.
+`check-readme-status.py` is advisory and runs in every `validate` run: it warns when a README lacks a single `## Status` section directly above the licence.
 
 | Script | What it finds |
 | --- | --- |
@@ -167,11 +167,7 @@ Zee's Games is a collection of games I made on GameSpice, for demonstration and 
 
 Every repository in the family, the games and the addons alike, calls these workflows from its own `ci.yml`, so a game cannot ship without passing them. It is not vendored into `addons/`. The whole collection is at [zeesgames.com](https://zeesgames.com).
 
-## Licence
-
-MIT. See [LICENSE](LICENSE). Only the TMC back-end web infrastructure is not open source.
-
-## Status: work in progress
+## Status
 
 GameSpice is large and still a big work in progress, in active development. A lot of it works, but it is not ready for general use yet. APIs, addon versions and layouts can change, so expect rough edges and breaking changes. No dates are promised.
 
@@ -182,3 +178,7 @@ It is also a very large codebase: 94 public repositories in this organisation, m
 - In use: games in Zee's Games run it on live servers.
 - Not ready: the API is still moving; the latest tag is `v1.4.8` and any tag can still bring breaking changes.
 - Problems and plans: [issue tracker](https://github.com/gamespice-platform/ci/issues).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). Only the TMC back-end web infrastructure is not open source.

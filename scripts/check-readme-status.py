@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""A public GameSpice repository's README ends with the work-in-progress status section.
+"""A public GameSpice repository's README has one Status section, directly above the licence.
 
     scripts/check-readme-status.py <project-dir>
 
-README.md must contain the heading `## Status: work in progress` and it must be the last
-heading of the file (no section after it). A repository without a README.md is skipped.
+README.md must contain exactly one `## Status` heading, and only Licence, License or Credits
+sections may follow it. A repository without a README.md is skipped.
 Advisory in validate.yml: it prints a ::warning:: and the step never turns the run red.
 """
 import os
 import re
 import sys
 
-HEADING = "## Status: work in progress"
+HEADING = "## Status"
+AFTER = re.compile(r"^## (Licen[cs]e|Credits)\b")
 
 
 def problem(root):
@@ -25,10 +26,11 @@ def problem(root):
             fence = not fence
         elif not fence and re.match(r"^#{1,6}\s", line):
             headings.append(line.strip())
-    if HEADING not in headings:
-        return "README.md has no '%s' section" % HEADING
-    if headings[-1] != HEADING:
-        return "README.md: '%s' must be the last section, but '%s' follows it" % (HEADING, headings[headings.index(HEADING) + 1])
+    if headings.count(HEADING) != 1:
+        return "README.md needs exactly one '%s' section (found %d)" % (HEADING, headings.count(HEADING))
+    for h in headings[headings.index(HEADING) + 1:]:
+        if not AFTER.match(h):
+            return "README.md: '%s' follows '%s'; only Licence or Credits may" % (h, HEADING)
     return None
 
 

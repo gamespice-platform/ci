@@ -16,16 +16,22 @@ def run(text):
 
 class ReadmeStatus(unittest.TestCase):
     def test_last_section_passes(self):
-        self.assertEqual(run("Pitch.\n\n## Use\n\nx\n\n## Status: work in progress\n\nWIP.\n"), 0)
+        self.assertEqual(run("Pitch.\n\n## Use\n\nx\n\n## Status\n\nWIP.\n"), 0)
 
     def test_missing_fails(self):
         self.assertEqual(run("Pitch.\n\n## Use\n"), 1)
 
-    def test_not_last_fails(self):
-        self.assertEqual(run("## Status: work in progress\n\nx\n\n## Licence\n"), 1)
+    def test_licence_after_passes(self):
+        self.assertEqual(run("## Status\n\nx\n\n## Licence\n"), 0)
+
+    def test_other_section_after_fails(self):
+        self.assertEqual(run("## Status\n\nx\n\n## Use\n"), 1)
+
+    def test_two_status_fail(self):
+        self.assertEqual(run("## Status\n\n## Status\n"), 1)
 
     def test_heading_in_code_fence_ignored(self):
-        self.assertEqual(run("## Status: work in progress\n\n```\n# comment\n```\n"), 0)
+        self.assertEqual(run("## Status\n\n```\n# comment\n```\n"), 0)
 
     def test_no_readme_skipped(self):
         self.assertEqual(run(None), 0)
