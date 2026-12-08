@@ -105,6 +105,8 @@ Every release carries a `SHA256SUMS`. Before a release is created, `scripts/chec
 
 Opt in with `hygiene: true`. Each gate has a shrink-only baseline under `ci/efficiency/`, made with `--init` and lowered with `--update`. Existing debt never fails; only new violations do.
 
+`check-readme-status.py` is advisory and runs in every `validate` run: it warns when a README lacks the final `## Status: work in progress` section or has a section after it.
+
 | Script | What it finds |
 | --- | --- |
 | `check-comments.py` | Comment blocks over 3 lines, banners, commented-out code and history (dates, "found by"). |
@@ -168,3 +170,15 @@ Every repository in the family, the games and the addons alike, calls these work
 ## Licence
 
 MIT. See [LICENSE](LICENSE). Only the TMC back-end web infrastructure is not open source.
+
+## Status: work in progress
+
+GameSpice is large and still a big work in progress, in active development. A lot of it works, but it is not ready for general use yet. APIs, addon versions and layouts can change, so expect rough edges and breaking changes. No dates are promised.
+
+It is also a very large codebase: 94 public repositories in this organisation, many addons and many games built on them, and about 8,500 lines of code in this repo. That size is a big part of why things take time to finish and polish.
+
+- Works today: The checks and release packaging that every project in the GameSpice family shares.
+- Tested: the scripts have their own tests under `tests/`.
+- In use: games in Zee's Games run it on live servers.
+- Not ready: the API is still moving; the latest tag is `v1.4.8` and any tag can still bring breaking changes.
+- Problems and plans: [issue tracker](https://github.com/gamespice-platform/ci/issues).

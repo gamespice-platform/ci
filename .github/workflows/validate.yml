@@ -260,6 +260,12 @@ jobs:
             - name: Floors cover the addon levels the code uses
               run: python3 gs-ci/scripts/check-floor-uses.py project
 
+            # Public repositories end their README with `## Status: work in progress`. Advisory:
+            # a warning, never a red run.
+            - name: README ends with the work-in-progress status section
+              continue-on-error: true
+              run: python3 gs-ci/scripts/check-readme-status.py project
+
             - name: Efficiency gates (baselines only shrink)
               if: inputs.efficiency
               run: |
