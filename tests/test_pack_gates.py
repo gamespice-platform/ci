@@ -34,7 +34,49 @@ class Gates(unittest.TestCase):
         os.chmod(p, 0o755)
         cloud = os.path.join(self.tmp, "gs-cloud", "tools")
         os.makedirs(cloud, exist_ok=True)
+        if not os.path.exists(os.path.join(cloud, "publish_pack.sh")):
+            self.stub_publisher(0)
         return os.path.dirname(cloud)
+
+    def stub_publisher(self, rc, say="dry run ok"):
+        """gs-cloud tools/publish_pack.sh: refuses to run without --dry-run (a gate never publishes)."""
+        cloud = os.path.join(self.tmp, "gs-cloud", "tools")
+        os.makedirs(cloud, exist_ok=True)
+        p = os.path.join(cloud, "publish_pack.sh")
+        with open(p, "w") as f:
+            f.write('#!/usr/bin/env bash\ncase " $* " in *" --dry-run "*) ;; *) echo "not a dry run"; exit 9 ;; esac\n'
+                    'echo "publisher-stub $*"\necho %r\nexit %d\n' % (say, rc))
+        os.chmod(p, 0o755)
+        return os.path.dirname(cloud)
+
+    def test_publisher_refusal_fails_every_pack_even_advisory_with_compat_unmet(self):
+        # 2026-12: a weapon pack (no game.yml) whose groups.json rule matched nothing passed CI and its
+        # release; the publish after the tag was refused. The boot gate never ran (not a game pack).
+        self.stub_compat(1)
+        cloud = self.stub_publisher(1, "CODE_INVALID: Group rule 'x/*' (group 'g') matches nothing in the pack.")
+        g = self.game('{"origin": "https://example.org"}')
+        rc, out = self.run_script("pack-gates.sh", g, "--no-import", "--compat", "advisory", "--gs-cloud", cloud)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("publisher-stub --dry-run", out)
+        self.assertIn("publisher gate failed", out)
+
+    def test_publisher_not_judged_warns_advisory_errors_strict(self):
+        self.stub_compat(0); self.stub_boot(0)
+        cloud = self.stub_publisher(1, "godot: not found")
+        g = self.game('{"origin": "https://example.org"}')
+        rc, out = self.run_script("pack-gates.sh", g, "--no-import", "--compat", "advisory", "--gs-cloud", cloud)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("::warning::publisher gate could not judge", out)
+        rc, out = self.run_script("pack-gates.sh", g, "--no-import", "--compat", "strict", "--gs-cloud", cloud)
+        self.assertNotEqual(rc, 0, out)
+
+    def test_release_runs_the_publisher_gate_on_every_pack_before_attaching(self):
+        t = open(os.path.join(ROOT, ".github", "workflows", "release.yml")).read()
+        i = t.index("gs-ci/scripts/check-pack-publish.sh")
+        step = t[t.rindex("- name:", 0, i):i]
+        self.assertIn("if: inputs.pack\n", step)
+        self.assertLess(i, t.index("- name: A released server can run this pack"))
+        self.assertLess(i, t.index("- name: Attach it to the release"))
 
     def test_boot_gate_fails_a_pack_that_does_not_boot(self):
         self.stub_compat(0); cloud = self.stub_boot(1)

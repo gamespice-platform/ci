@@ -245,6 +245,11 @@ jobs:
             - name: Game has a visual QA entry
               run: python3 gs-ci/scripts/check-visual-qa.py project
 
+            # A tracked script another tracked script or workflow runs as a command must be 100755,
+            # or it dies "Permission denied" on a fresh clone (2026-12: a publish wrapper's second step).
+            - name: Scripts run as commands are executable in git
+              run: python3 gs-ci/scripts/check-exec-bits.py project
+
             # The web origin's CSP has no 'unsafe-eval': JavaScriptBridge.eval throws EvalError there.
             - name: No JavaScript string evaluation
               run: python3 gs-ci/scripts/check-no-js-eval.py project
@@ -305,8 +310,12 @@ jobs:
             # gate fails here exactly as it fails the release; server-compat is advisory (a
             # ::warning:: and a summary line) because main may need an addon tag that does not
             # exist yet. scripts/pre-tag.sh runs both strictly. The project is imported by now.
+            # A caller whose release.yml sets `pack: true` but whose ci.yml does not ran no pack
+            # gate before its tags (2026-12: a weapon pack's publish was refused after every tag
+            # while its CI stayed green). Without the `pack` input the gates take their inputs
+            # from release.yml itself (--from-release-yml), so they run wherever a release packs.
             - name: The pack release would build passes its gates
-              if: inputs.godot && inputs.pack
+              if: inputs.godot
               env:
                   DEPS_TOKEN: ${{ secrets.DEPS_TOKEN }}
                   PACK_DENY: ${{ inputs.pack-deny }}
@@ -315,6 +324,7 @@ jobs:
                   HOST_LOCK_IN: ${{ inputs.host-lock }}
                   COMPAT: ${{ inputs.server-compat }}
                   PACK_BOOT: ${{ inputs.pack-boot }}
+                  PACK: ${{ inputs.pack }}
               run: |
                   args=(--no-import --compat advisory)
                   [ "$COMPAT" = "false" ] && args=(--no-import --compat off)
@@ -323,6 +333,10 @@ jobs:
                   [ "$PACK_OWNED" = "true" ] && args+=(--owned-addons)
                   [ -n "$HOST_LOCK_IN" ] && args+=(--host-lock "$HOST_LOCK_IN")
                   [ "$PACK_BOOT" = "false" ] && args+=(--no-boot)
+                  if [ "$PACK" != "true" ]; then
+                      [ -f project/.github/workflows/release.yml ] || { echo "no pack input, no release.yml: no pack"; exit 0; }
+                      args=(--no-import --compat advisory --from-release-yml)
+                  fi
                   gs-ci/scripts/pack-gates.sh project "${args[@]}" --gs-cloud "$GITHUB_WORKSPACE/gs-cloud"
 
             - name: Profile yml against its schemas

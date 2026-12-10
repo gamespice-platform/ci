@@ -108,6 +108,26 @@ sargs=()
 python3 "$HERE/check-pack-static.py" "${sargs[@]}" "${zips[@]}" || { echo "::error::pack-static gate failed: release.yml would refuse this pack"; rc=1; }
 
 note() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; return 0; }
+# The publisher's own refusal (a dead groups.json rule, a bad sides.json), on every pack and whatever
+# server-compat says: release.yml runs the same dry run before the release exists.
+if [ -n "$CLOUD" ]; then
+    for z in "${zips[@]}"; do
+        prc=0
+        "$HERE/check-pack-publish.sh" "$z" --gs-cloud "$CLOUD" || prc=$?
+        if [ "$prc" = 1 ]; then
+            echo "::error::publisher gate failed: the publisher would refuse this pack after the tag"; rc=1
+        elif [ "$prc" != 0 ]; then
+            if [ "$COMPAT" = strict ]; then
+                echo "::error::publisher gate could not judge the pack: release.yml would refuse it"; rc=1
+            else
+                echo "::warning::publisher gate could not judge the pack (exit $prc); it blocks at tag time"
+                note "**publisher dry run (advisory):** not judged (exit $prc)."
+            fi
+        fi
+    done
+elif [ "$COMPAT" = strict ]; then
+    echo "::error::the publisher dry run release.yml runs cannot be judged without --gs-cloud"; rc=1
+fi
 if [ "$COMPAT" != off ]; then
     log="$OUT/compat.log"
     export SERVER_COMPAT_OUT="$OUT/server-compat"

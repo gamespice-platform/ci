@@ -273,6 +273,16 @@ jobs:
                   args=()
                   [ -n "$DENY" ] && args+=(--deny "$DENY")
                   python3 gs-ci/scripts/check-pack-static.py "${args[@]}" "$RUNNER_TEMP"/dist/*-pack.zip
+            # The boot gate below dry-runs the publisher for a game pack only. Every other pack
+            # reached the publisher first after its tag: a groups.json rule that matched nothing
+            # passed every gate and the publish was refused, so the CDN never got the version.
+            - name: The publisher accepts this pack (dry run)
+              if: inputs.pack
+              run: |
+                  set -euo pipefail
+                  for zip in "$RUNNER_TEMP"/dist/*-pack.zip; do
+                      gs-ci/scripts/check-pack-publish.sh "$zip" --gs-cloud "$GITHUB_WORKSPACE/gs-cloud"
+                  done
             - name: A released server can run this pack
               if: inputs.pack && inputs.server-compat
               env:
