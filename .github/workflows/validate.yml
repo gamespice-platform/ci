@@ -94,6 +94,13 @@ on:
                 description: release.yml's input of the same name.
                 type: boolean
                 default: false
+            pack-boot:
+                description: >-
+                    release.yml's input of the same name: with `pack`, boot the pack on the server
+                    server-compat judged (scripts/check-pack-boot.sh) when that server can run it.
+                    A pack that does not boot fails the build.
+                type: boolean
+                default: true
             host-lock:
                 description: release.yml's input of the same name.
                 type: string
@@ -307,6 +314,7 @@ jobs:
                   PACK_OWNED: ${{ inputs.pack-owned-addons }}
                   HOST_LOCK_IN: ${{ inputs.host-lock }}
                   COMPAT: ${{ inputs.server-compat }}
+                  PACK_BOOT: ${{ inputs.pack-boot }}
               run: |
                   args=(--no-import --compat advisory)
                   [ "$COMPAT" = "false" ] && args=(--no-import --compat off)
@@ -314,7 +322,8 @@ jobs:
                   [ -n "$PACK_EXCLUDE_DIRS" ] && args+=(--exclude-dirs "$PACK_EXCLUDE_DIRS")
                   [ "$PACK_OWNED" = "true" ] && args+=(--owned-addons)
                   [ -n "$HOST_LOCK_IN" ] && args+=(--host-lock "$HOST_LOCK_IN")
-                  gs-ci/scripts/pack-gates.sh project "${args[@]}"
+                  [ "$PACK_BOOT" = "false" ] && args+=(--no-boot)
+                  gs-ci/scripts/pack-gates.sh project "${args[@]}" --gs-cloud "$GITHUB_WORKSPACE/gs-cloud"
 
             - name: Profile yml against its schemas
               if: inputs.godot && inputs.profiles

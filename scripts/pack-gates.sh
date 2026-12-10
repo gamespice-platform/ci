@@ -13,6 +13,12 @@
 #   --host-lock PATH               release.yml's `host-lock` (relative to the project)
 #   --from-release-yml             read the inputs above from the project's
 #                                  .github/workflows/release.yml (the job that calls release.yml)
+#   --gs-cloud DIR                 a gs-cloud checkout: also boot the pack on the server
+#                                  server-compat judged (check-pack-boot.sh, as release.yml does).
+#                                  Runs only when server-compat is on and was satisfied; without
+#                                  --gs-cloud the boot gate is skipped (strict: an error)
+#   --siblings DIR                 passed to check-pack-boot.sh (tests, a dev box)
+#   --no-boot                      release.yml's `pack-boot: false`
 #   --no-import                    the project is already imported (validate.yml's check.sh did it)
 #
 # WHY. release.yml refuses a pack that fails check-pack-static.py or server-compat.sh, and
@@ -20,7 +26,9 @@
 # validate.yml calls this on every push: the static gate is a real defect that always fails
 # the release (hard); server-compat is `advisory` there because an addon that is not yet
 # tagged is the normal state of main and only blocks at tag time. scripts/pre-tag.sh runs
-# it strict. The pack is built by the same package.sh with the same flags release.yml
+# it strict. The boot gate (a script that does not compile) is hard whenever it ran and
+# said the pack does not boot; "could not judge" is a warning in advisory, an error in strict.
+# The pack is built by the same package.sh with the same flags release.yml
 # passes; release.yml itself is unchanged and stays the final authority.
 #
 # Environment: GODOT (the runtime, default `godot`), DEPS_TOKEN (server-compat, private repos).
@@ -32,7 +40,7 @@ PROJECT="${1:-}"
 shift
 PROJECT="$(cd "$PROJECT" && pwd)"
 
-COMPAT=strict DENY="" EXCLUDE="" OWNED=0 HOST_LOCK_IN="" IMPORT=1 FROM_YML=0
+COMPAT=strict DENY="" EXCLUDE="" OWNED=0 HOST_LOCK_IN="" IMPORT=1 FROM_YML=0 CLOUD="" SIBLINGS="" BOOT=1
 while [ $# -gt 0 ]; do
     case "$1" in
         --compat) COMPAT="${2:-}"; shift 2 ;;
@@ -41,6 +49,9 @@ while [ $# -gt 0 ]; do
         --owned-addons) OWNED=1; shift ;;
         --host-lock) HOST_LOCK_IN="${2:-}"; shift 2 ;;
         --from-release-yml) FROM_YML=1; shift ;;
+        --gs-cloud) CLOUD="${2:-}"; shift 2 ;;
+        --siblings) SIBLINGS="${2:-}"; shift 2 ;;
+        --no-boot) BOOT=0; shift ;;
         --no-import) IMPORT=0; shift ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -59,7 +70,7 @@ for job in (doc.get("jobs") or {}).values():
     if "release.yml" in str(job.get("uses", "")):
         w = job.get("with") or {}
 for k, d in (("pack", False), ("pack-deny", ""), ("pack-exclude-dirs", ""),
-             ("pack-owned-addons", False), ("host-lock", ""), ("server-compat", True)):
+             ("pack-owned-addons", False), ("host-lock", ""), ("server-compat", True), ("pack-boot", True)):
     v = w.get(k, d)
     print(str(v).lower() if isinstance(v, bool) else v)
 PY
@@ -69,6 +80,7 @@ PY
     [ "${got[3]}" = true ] && OWNED=1
     HOST_LOCK_IN="${got[4]}"
     [ "${got[5]}" = false ] && COMPAT=off
+    [ "${got[6]}" = false ] && BOOT=0
 fi
 
 GODOT="${GODOT:-godot}"
@@ -98,6 +110,7 @@ python3 "$HERE/check-pack-static.py" "${sargs[@]}" "${zips[@]}" || { echo "::err
 note() { [ -n "${GITHUB_STEP_SUMMARY:-}" ] && printf '%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"; return 0; }
 if [ "$COMPAT" != off ]; then
     log="$OUT/compat.log"
+    export SERVER_COMPAT_OUT="$OUT/server-compat"
     crc=0
     for z in "${zips[@]}"; do "$HERE/server-compat.sh" "$z" >>"$log" 2>&1 || crc=1; done
     cat "$log"
@@ -112,6 +125,29 @@ if [ "$COMPAT" != off ]; then
         fi
     else
         note "server-compat: ok"
+        if [ "$BOOT" = 1 ]; then
+            if [ -z "$CLOUD" ]; then
+                echo "::warning::pack boot gate skipped: no --gs-cloud checkout given"
+                [ "$COMPAT" = strict ] && { echo "::error::the boot gate release.yml runs cannot be judged without --gs-cloud (or pack-boot: false)"; rc=1; }
+            else
+                bargs=(--compat-out "$SERVER_COMPAT_OUT" --gs-cloud "$CLOUD")
+                [ -n "$SIBLINGS" ] && bargs+=(--siblings "$SIBLINGS")
+                for z in "${zips[@]}"; do
+                    brc=0
+                    "$HERE/check-pack-boot.sh" "$z" "${bargs[@]}" || brc=$?
+                    if [ "$brc" = 1 ]; then
+                        echo "::error::pack boot gate failed: release.yml would refuse this pack"; rc=1
+                    elif [ "$brc" != 0 ]; then
+                        if [ "$COMPAT" = strict ]; then
+                            echo "::error::pack boot gate could not judge the pack: release.yml would refuse it"; rc=1
+                        else
+                            echo "::warning::pack boot gate could not judge the pack (exit $brc); it blocks at tag time"
+                            note "**pack boot (advisory):** not judged (exit $brc)."
+                        fi
+                    fi
+                done
+            fi
+        fi
     fi
 fi
 exit $rc

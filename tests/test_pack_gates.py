@@ -27,6 +27,66 @@ class Gates(unittest.TestCase):
             f.write('#!/usr/bin/env bash\necho "  FAIL  need level 45, server has 44"\nexit %d\n' % rc)
         os.chmod(p, 0o755)
 
+    def stub_boot(self, rc):
+        p = os.path.join(self.scripts, "check-pack-boot.sh")
+        with open(p, "w") as f:
+            f.write('#!/usr/bin/env bash\necho "boot-stub $*"\nexit %d\n' % rc)
+        os.chmod(p, 0o755)
+        cloud = os.path.join(self.tmp, "gs-cloud", "tools")
+        os.makedirs(cloud, exist_ok=True)
+        return os.path.dirname(cloud)
+
+    def test_boot_gate_fails_a_pack_that_does_not_boot(self):
+        self.stub_compat(0); cloud = self.stub_boot(1)
+        g = self.game('{"origin": "https://example.org"}')
+        rc, out = self.run_script("pack-gates.sh", g, "--no-import", "--compat", "advisory", "--gs-cloud", cloud)
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("--compat-out", out)
+        self.assertIn("pack boot gate failed", out)
+
+    def test_boot_gate_passes_and_no_boot_skips_it(self):
+        self.stub_compat(0); cloud = self.stub_boot(1)
+        g = self.game('{"origin": "https://example.org"}')
+        rc, out = self.run_script("pack-gates.sh", g, "--no-import", "--compat", "advisory", "--gs-cloud", cloud, "--no-boot")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("boot-stub", out)
+        self.stub_boot(0)
+        rc, out = self.run_script("pack-gates.sh", g, "--no-import", "--compat", "strict", "--gs-cloud", cloud)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("boot-stub", out)
+
+    def test_boot_not_judged_is_a_warning_in_advisory_an_error_in_strict(self):
+        self.stub_compat(0); cloud = self.stub_boot(2)
+        g = self.game('{"origin": "https://example.org"}')
+        rc, out = self.run_script("pack-gates.sh", g, "--no-import", "--compat", "advisory", "--gs-cloud", cloud)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("::warning::pack boot gate could not judge", out)
+        rc, out = self.run_script("pack-gates.sh", g, "--no-import", "--compat", "strict", "--gs-cloud", cloud)
+        self.assertNotEqual(rc, 0, out)
+
+    def test_boot_skipped_when_compat_unmet_and_strict_needs_gs_cloud(self):
+        self.stub_compat(1); cloud = self.stub_boot(1)
+        g = self.game()
+        rc, out = self.run_script("pack-gates.sh", g, "--no-import", "--compat", "advisory", "--gs-cloud", cloud)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("boot-stub", out)
+        self.stub_compat(0)
+        rc, out = self.run_script("pack-gates.sh", g, "--no-import", "--compat", "strict")
+        self.assertNotEqual(rc, 0, out)
+        self.assertIn("without --gs-cloud", out)
+
+    def test_pre_tag_runs_the_boot_gate_from_the_sibling_gs_cloud(self):
+        self.stub_compat(0); self.stub_boot(1)
+        g = self.game('{"origin": "https://example.org"}')
+        godot = os.path.join(self.tmp, "godot"); open(godot, "w").write("#!/bin/sh\nexit 0\n"); os.chmod(godot, 0o755)
+        r = subprocess.run([os.path.join(self.scripts, "pre-tag.sh"), g], capture_output=True, text=True, env={**os.environ, "GODOT": godot})
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("pack boot gate failed", r.stdout + r.stderr)
+
+    def test_validate_passes_gs_cloud(self):
+        t = open(os.path.join(ROOT, ".github", "workflows", "validate.yml")).read()
+        self.assertIn('--gs-cloud "$GITHUB_WORKSPACE/gs-cloud"', t)
+
     def game(self, lock="{}"):
         g = os.path.join(self.tmp, "game-x")
         os.makedirs(os.path.join(g, ".github", "workflows"))
@@ -67,7 +127,7 @@ class Gates(unittest.TestCase):
         self.assertIn("::error::server-compat", out)
 
     def test_pre_tag_reads_release_yml(self):
-        self.stub_compat(0)
+        self.stub_compat(0); self.stub_boot(0)
         g = self.game('{"origin": "https://example.org"}')
         os.makedirs(os.path.join(self.tmp, "bin"))
         godot = os.path.join(self.tmp, "bin", "godot")
