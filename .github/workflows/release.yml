@@ -55,6 +55,17 @@ on:
                     or the sync has no -pack.zip to pick.
                 type: boolean
                 default: false
+            native:
+                description: >-
+                    Also attach <name>-<version>-windows-x86_64.zip and -linux-x86_64.zip:
+                    the game exported with the pinned engine's templates, its GDExtension
+                    libraries beside the executable. Presets come from the game's
+                    export_presets.example.cfg, else gs-ci's default. Gated by a headless
+                    boot of the Linux build and a check that the Windows zip holds the
+                    exe, the pck and every dll. Needs DEPS_TOKEN when the project declares
+                    private addons.
+                type: boolean
+                default: false
             pack-exclude-dirs:
                 description: >-
                     Directory names, space-separated, left out of the pack on top of
@@ -105,7 +116,7 @@ on:
                 default: ''
         secrets:
             DEPS_TOKEN:
-                description: Reads the private addons the project declares. Only `pack` and `bundle` need it.
+                description: Reads the private addons the project declares. Only `pack`, `bundle` and `native` need it.
                 required: false
 
 permissions:
@@ -115,7 +126,7 @@ jobs:
     release:
         runs-on: ubuntu-latest
         # A bundle gate imports the whole game a second time, unpacked from the zip.
-        timeout-minutes: ${{ inputs.bundle && 45 || 15 }}
+        timeout-minutes: ${{ inputs.native && 90 || inputs.bundle && 45 || 15 }}
         steps:
             - name: Check out the tagged commit
               uses: actions/checkout@v4
@@ -169,7 +180,7 @@ jobs:
             # re-imported and a .glb without its imported form loads as nothing. The
             # same four steps validate.yml runs, for the same reasons given there.
             - name: Install the runtime's shared libraries
-              if: inputs.pack || inputs.bundle
+              if: inputs.pack || inputs.bundle || inputs.native
               run: |
                   pkgs="libfontconfig1 libx11-6 libxcursor1 libxinerama1 libxrandr2 libxi6"
                   missing=""
@@ -180,13 +191,13 @@ jobs:
                   fi
 
             - name: Restore the runtime
-              if: inputs.pack || inputs.bundle
+              if: inputs.pack || inputs.bundle || inputs.native
               uses: actions/cache@v4
               with:
                   path: ~/.godot-ci
                   key: godot-${{ hashFiles('gs-ci/godot.pin') }}
             - name: Fetch and verify the runtime
-              if: inputs.pack || inputs.bundle
+              if: inputs.pack || inputs.bundle || inputs.native
               run: |
                   version="$(gs-ci/scripts/fetch-godot.sh --version)"
                   GODOT="$(gs-ci/scripts/fetch-godot.sh --dest ~/.godot-ci/$version)"
@@ -194,7 +205,7 @@ jobs:
                   "$GODOT" --version
 
             - name: Resolve the addons this project declares
-              if: inputs.pack || inputs.bundle
+              if: inputs.pack || inputs.bundle || inputs.native
               env:
                   DEPS_TOKEN: ${{ secrets.DEPS_TOKEN }}
               run: gs-ci/scripts/resolve-deps.sh project
@@ -247,6 +258,20 @@ jobs:
                   for zip in "$RUNNER_TEMP"/dist/*-bundle.zip; do
                       gs-ci/scripts/check-bundle.sh "$zip"
                   done
+
+            # Two exports of the whole game and a boot of the Linux one. The templates are
+            # cached with the runtime (~/.godot-ci). It needs the addons resolved and its
+            # own import per platform (the natives differ), so it runs after the bundle
+            # steps, which leave project/ as they found it.
+            - name: Fetch the export templates
+              if: inputs.native
+              run: gs-ci/scripts/fetch-export-templates.sh --cache ~/.godot-ci
+            - name: Build the native desktop zips
+              if: inputs.native
+              run: |
+                  gs-ci/scripts/package-native.sh project "${{ steps.v.outputs.version }}" \
+                      --out "$RUNNER_TEMP/dist" --godot "$GODOT" \
+                      --name "${{ github.event.repository.name }}"
 
             # GH_REPO is not belt and braces, it is the whole thing working. `gh`
             # works out which repository it is talking to from the git remote of the

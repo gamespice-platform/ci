@@ -16,7 +16,7 @@ This is not a Godot project. It has no `project.godot`, no `addons/`, and nothin
 | Path | What |
 | --- | --- |
 | `.github/workflows/validate.yml` | reusable: resolve addons, import, parse every tracked script, run every suite |
-| `.github/workflows/release.yml` | reusable: artifact + `SHA256SUMS` on a `v*` tag; `pack: true` adds `-pack.zip`; `bundle: true` adds `-bundle.zip`/`.tar.gz` gated by `check-bundle.sh`; server-compat gate; optional `host-lock` input -> `package.sh --host-lock` |
+| `.github/workflows/release.yml` | reusable: artifact + `SHA256SUMS` on a `v*` tag; `pack: true` adds `-pack.zip`; `bundle: true` adds `-bundle.zip`/`.tar.gz` gated by `check-bundle.sh`; `native: true` adds the Windows and Linux desktop zips; server-compat gate; optional `host-lock` input -> `package.sh --host-lock` |
 | `.github/workflows/release-maps.yml` | reusable: one pack per map for a map repository |
 | `.github/workflows/ci.yml` | this repository's own check: `bash -n` and shellcheck on `scripts/`, workflows load as YAML, the pin fetches and verifies |
 | `godot.pin` | the runtime version and SHA512 (the second copy; it says which is authoritative) |
@@ -26,6 +26,7 @@ This is not a Godot project. It has no `project.godot`, no `addons/`, and nothin
 | `scripts/fetch-source-lock.sh <dir> <gs-cloud>` | restores a repo's untracked binaries from its `source.lock.json` by hash (gs-cloud `lock_verify.sh --fetch`); `validate.yml` runs it on the project, `resolve-deps.sh` on every addon clone that has a lock (`GS_CLOUD` = the gs-cloud checkout) |
 | `scripts/check.sh` | import, parse pass, suites, the exit-0 stderr check; `PARSE_SCRIPTS=<file>` replaces the git-tracked script list |
 | `scripts/package-bundle.sh` | after `package.sh`: `<name>-<version>-bundle.zip`/`.tar.gz`, the tarball plus each `.deps` addon copied at its commit, `REQUIRED_ADDONS.md`, `README-FIRST.txt`; `release.yml` `bundle: true`. Tests in `tests/test_package_bundle.py` |
+| `scripts/package-native.sh`, `scripts/fetch-export-templates.sh` | `release.yml` `native: true`: the pinned export templates (`SHA512_export_templates` in `godot.pin`, cached in `~/.godot-ci`), then per platform the pinned natives, import, `--export-release`, the library gate, a headless boot of the Linux build, and `<name>-<version>-{windows,linux}-x86_64.zip` into SHA256SUMS. Default presets in `ci/native/export_presets.cfg`. Tests in `tests/test_package_native.py` |
 | `scripts/check-bundle.sh` | the bundle release gate: unzip into an empty dir, every `.gitignore` addon present, no symlinks, then `check.sh --parse` on the game's own scripts. FC 2026-12-08: 61 addons, 274M zip, 626 scripts parse on PH |
 | `scripts/check-export-filter.sh` | fails a repository whose `export_presets.cfg` or `.example.cfg` has a preset `include_filter` without `cfg/*` |
 | `scripts/check-cfg-names.sh` | fails a repository with a `*` or `?` in any path under a `cfg/` directory (spell per-map globs `surf_%.yml`) |
