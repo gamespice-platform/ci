@@ -59,7 +59,7 @@ clone() {
     if [ -n "$SIBLINGS" ]; then url="$SIBLINGS/$name"
     else url="https://${DEPS_TOKEN:+x-access-token:$DEPS_TOKEN@}github.com/$remote.git"; fi
     git clone --quiet --depth 1 --branch "$ref" "$url" "$SIB/$name" >/dev/null 2>"$W/err" \
-        || { echo "  FAIL  could not clone $name at $ref" >&2; sed "s#$DEPS_TOKEN#***#g" "$W/err" | tail -3 >&2; return 1; }
+        || { echo "  FAIL  could not clone $name at $ref" >&2; sed "s#${DEPS_TOKEN:-@@no-token@@}#***#g" "$W/err" | tail -3 >&2; return 1; }
 }
 
 clone gs-server-deploy "$SERVER_REPO" "$REF" || exit 2
@@ -68,7 +68,9 @@ bad=0
 while IFS=$'\t' read -r repo tag; do
     case "$repo" in ''|\#*) continue ;; esac
     case "$repo" in gs-*) remote="$GS_OWNER/${repo#gs-}" ;; *) remote="$GAME_OWNER/$repo" ;; esac
-    clone "$repo" "$remote" "$tag" || bad=1
+    # gs-<name> addons live at $GS_OWNER/<name>, but some keep the gs- prefix and live under the
+    # game owner (gs-radio, gs-trail): try the second path before failing.
+    clone "$repo" "$remote" "$tag" 2>/dev/null || { rm -rf "${SIB:?}/$repo"; clone "$repo" "$GAME_OWNER/$repo" "$tag"; } || bad=1
 done < "$COMPAT/addons.lock"
 [ $bad -eq 0 ] || exit 2
 
