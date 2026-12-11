@@ -8,6 +8,8 @@ never moves a material texture to VRAM compression by itself: unless its .import
 compress/mode=2 (VRAM compressed) or 4 (Basis Universal), a texture stays RGBA8/RGB8/L8 in memory,
 4 to 8 times its compressed size (VRAM on a client, RAM headless). 2026-11-30: mg-look-at-me's
 4096 px witch set held ~175 MB this way and perf-smoke mem_mb went 537 -> 697 MB.
+Addon imports (addons/*/, tracked in the addon repos and in games that vendor one) count too: fc-weapons
+kept 75 model textures lossless, 43 of them 2048 px, ~700 MB of a 64-player client's VRAM (2026-12-11).
 Keys are texture paths, values their resident KiB (mipmaps included). A large UI image that has
 to stay lossless goes in the baseline (ci/efficiency/texture-memory.tsv). See effgate.py.
 """
@@ -18,7 +20,7 @@ import effgate
 
 MIN_SIDE = 2048
 COMPRESSED_MODES = ("2", "4")
-SKIP_PREFIXES = ("addons/", ".godot/", "screenshots/", "docs/", "branding/", "reports/")
+SKIP_PREFIXES = (".godot/", "screenshots/", "docs/", "branding/", "reports/")
 PNG_CHANNELS = {0: 1, 2: 3, 3: 3, 4: 2, 6: 4}
 
 
@@ -79,7 +81,7 @@ def import_params(path):
 
 def measure(root):
     cur = {}
-    for imp in effgate.files_with(root, ".import"):
+    for imp in effgate.files_with(root, ".import", effgate.SKIP_DIRS - {"addons"}):
         if imp.startswith(SKIP_PREFIXES):
             continue
         p = import_params(os.path.join(root, imp))

@@ -622,7 +622,7 @@ class TextureMemory(unittest.TestCase):
 
     def make(self, mode, side=4096):
         d = project({"assets/a.png.import": '[remap]\nimporter="texture"\n[params]\ncompress/mode=%d\nmipmaps/generate=false\n' % mode,
-                     "addons/x/b.png.import": '[remap]\nimporter="texture"\n[params]\ncompress/mode=0\n'})
+                     "addons/x/b.png.import": '[remap]\nimporter="texture"\n[params]\ncompress/mode=%d\n' % mode})
         for rel in ("assets/a.png", "addons/x/b.png"):
             with open(os.path.join(d, rel), "wb") as fh:
                 fh.write(self.png_header(side, side, 2))
@@ -632,7 +632,11 @@ class TextureMemory(unittest.TestCase):
         rc, out = run("check-texture-memory.py", self.make(0))
         self.assertEqual(rc, 1, out)
         self.assertIn("assets/a.png 49152", out)
-        self.assertNotIn("addons/", out)
+
+    def test_addon_texture_is_scanned(self):
+        # fc-weapons keeps its model textures under addons/fc_weapons: 43 lossless 2048 px maps held 700 MB of VRAM unseen (2026-12-11).
+        rc, out = run("check-texture-memory.py", self.make(0))
+        self.assertIn("addons/x/b.png 49152", out)
 
     def test_vram_compressed_or_small_passes(self):
         self.assertEqual(run("check-texture-memory.py", self.make(2))[0], 0)

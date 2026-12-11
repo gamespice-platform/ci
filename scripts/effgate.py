@@ -21,7 +21,7 @@ def gd_files(root):
     return files_with(root, ".gd")
 
 
-def files_with(root, ext):
+def files_with(root, ext, skip_dirs=SKIP_DIRS):
     """Tracked files ending in ext, relative to root. git ls-files when it is a repository (linked
     addons and caches are not tracked, which is what we want), else a walk that skips them."""
     if os.path.exists(os.path.join(root, ".git")):
@@ -31,7 +31,7 @@ def files_with(root, ext):
             return sorted(p for p in r.stdout.split("\0") if p and os.path.isfile(os.path.join(root, p)))
     out = []
     for d, dirs, files in os.walk(root):
-        dirs[:] = [x for x in dirs if x not in SKIP_DIRS]
+        dirs[:] = [x for x in dirs if x not in skip_dirs]
         for f in files:
             if f.endswith(ext):
                 out.append(os.path.relpath(os.path.join(d, f), root))
