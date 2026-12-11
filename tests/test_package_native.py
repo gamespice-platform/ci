@@ -135,9 +135,17 @@ class PackageNative(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.project, "export_presets.cfg")),
                          "the installed presets file is removed again")
 
-    def test_a_zip_over_the_release_asset_cap_is_split_into_joinable_parts(self):
+    def test_a_zip_over_the_release_asset_cap_fails_and_names_the_biggest_paths(self):
         self.natives()
         r = self.run_native(GS_NATIVE_MAX_ASSET_BYTES="300")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("over 300", r.stderr)
+        self.assertIn("mygame.pck", r.stderr)
+        self.assertEqual([f for f in os.listdir(self.out) if f.endswith(".zip")], [])
+
+    def test_a_zip_over_the_release_asset_cap_is_split_into_joinable_parts_when_allowed(self):
+        self.natives()
+        r = self.run_native("--allow-split", GS_NATIVE_MAX_ASSET_BYTES="300")
         self.assertEqual(r.returncode, 0, r.stderr)
         top = "mygame-1.2.3-linux-x86_64.zip"
         self.assertFalse(os.path.exists(os.path.join(self.out, top)))
