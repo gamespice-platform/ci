@@ -171,6 +171,26 @@ overlay_locked() {
 ## failed for want of a pack zip.
 mapfile -t OWNED < <(git ls-files 'addons/*/plugin.cfg' | cut -d/ -f2 | sort -u)
 
+## build_id.json: what an exported build reports about itself. The profiler (GSProfilerContext.build) reads it
+## when the build has no .git, which every packaged game and pack is; without it every owner report said
+## commit=unknown and runs could not be bisected. natives_id.json is the same idea for the gs-sim library
+## (FcNativesStamp reads it: "native version=unknown" came from a dot-file that never reaches a pack).
+## Written into the staged tree, never the checkout.
+stamp_build() {
+    local dest="$1" commit branch f out="" gs_sim=""
+    commit="$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+    branch="${GITHUB_REF_NAME:-$(git symbolic-ref -q --short HEAD 2>/dev/null || true)}"
+    for f in "$PROJECT"/addons/gs_sim/bin/.natives-*; do
+        [ -f "$f" ] || continue
+        out="$out${out:+, }\"${f##*/.natives-}\": \"$(cut -d' ' -f1 "$f")\""
+        [ -n "$gs_sim" ] || gs_sim="$(cut -d' ' -f1 "$f")"
+    done
+    printf '{"commit": "%s", "branch": "%s", "version": "%s", "gs_sim": "%s", "built": "%s"}\n' \
+        "$commit" "$branch" "$VERSION" "${gs_sim:-unknown}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$dest/build_id.json" || return 1
+    [ -z "$out" ] || printf '{%s}\n' "$out" > "$dest/natives_id.json" || return 1
+    printf 'stamped build_id.json %s %s gs-sim %s\n' "$commit" "$VERSION" "${gs_sim:-unknown}" >&2
+}
+
 artifacts=()
 
 if [ "${#OWNED[@]}" -gt 0 ]; then
@@ -215,14 +235,11 @@ if [ "${#artifacts[@]}" -eq 0 ]; then
     # unpacks it without looking.
     tar_path="$OUT/${NAME}-${VERSION}.tar.gz"
     rm -f "$tar_path"
-    if [ "${#LOCKED[@]}" -gt 0 ]; then
-        mkdir -p "$STAGE/tree/${NAME}-${VERSION}" || exit 1
-        git archive --format=tar HEAD | tar -x -C "$STAGE/tree/${NAME}-${VERSION}" || exit 1
-        overlay_locked "$STAGE/tree/${NAME}-${VERSION}" || exit 1
-        tar -czf "$tar_path" -C "$STAGE/tree" "${NAME}-${VERSION}" || exit 1
-    else
-        git archive --format=tar.gz --prefix="${NAME}-${VERSION}/" -o "$tar_path" HEAD || exit 1
-    fi
+    mkdir -p "$STAGE/tree/${NAME}-${VERSION}" || exit 1
+    git archive --format=tar HEAD | tar -x -C "$STAGE/tree/${NAME}-${VERSION}" || exit 1
+    overlay_locked "$STAGE/tree/${NAME}-${VERSION}" || exit 1
+    stamp_build "$STAGE/tree/${NAME}-${VERSION}" || exit 1
+    tar -czf "$tar_path" -C "$STAGE/tree" "${NAME}-${VERSION}" || exit 1
     artifacts+=("$tar_path")
     printf 'packed the tracked tree -> %s\n' "$(basename "$tar_path")" >&2
 fi
@@ -244,6 +261,7 @@ if [ "$PACK" -eq 1 ]; then
     mkdir -p "$PACK_DIR" || exit 1
     git archive --format=tar HEAD | tar -x -C "$PACK_DIR" || exit 1
     overlay_locked "$PACK_DIR" || exit 1
+    stamp_build "$PACK_DIR" || exit 1
 
     for d in "${EXCLUDE_DIRS[@]}"; do
         find "$PACK_DIR" -depth -type d -name "$d" -exec rm -rf {} + || exit 1
