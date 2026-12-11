@@ -1,3 +1,5 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034  # GS_CORE_LINK is read by the sourcing script
 # Sourced by check-pack-publish.sh and check-pack-boot.sh.
 #
 # gs-cloud's publisher runs from the gs-cloud checkout's own Godot project, and its scripts use gs_core classes
