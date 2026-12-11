@@ -303,6 +303,8 @@ jobs:
             # passed every gate and the publish was refused, so the CDN never got the version.
             - name: The publisher accepts this pack (dry run)
               if: inputs.pack
+              env:
+                  GS_CORE: ${{ github.workspace }}/project/addons/gs_core
               run: |
                   set -euo pipefail
                   for zip in "$RUNNER_TEMP"/dist/*-pack.zip; do
@@ -326,6 +328,7 @@ jobs:
               env:
                   DEPS_TOKEN: ${{ secrets.DEPS_TOKEN }}
                   SERVER_COMPAT_OUT: ${{ runner.temp }}/server-compat
+                  GS_CORE: ${{ github.workspace }}/project/addons/gs_core
               run: |
                   set -euo pipefail
                   for zip in "$RUNNER_TEMP"/dist/*-pack.zip; do

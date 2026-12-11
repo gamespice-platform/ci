@@ -16,7 +16,8 @@
 # Exit 0 the publisher accepts the pack, 1 it refuses it (a CODE_INVALID refusal in the log), 2 could
 # not judge (no publisher, the build died for another reason: the tail of the log says why).
 #
-# Environment: GODOT (the runtime publish_pack.sh runs).
+# Environment: GODOT (the runtime publish_pack.sh runs); GS_CORE (the caller's addons/gs_core, linked into the
+# gs-cloud checkout when that has none: see scripts/lib-gs-core.sh; the pack's own addons/gs_core otherwise).
 set -uo pipefail
 PACK="${1:-}"; shift || true
 CLOUD=""
@@ -29,8 +30,10 @@ done
 [ -f "$PACK" ] && [ -f "$CLOUD/tools/publish_pack.sh" ] \
     || { echo "usage: $0 <pack.zip> --gs-cloud DIR (with tools/publish_pack.sh)" >&2; exit 2; }
 
-W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
+. "$(dirname "$0")/lib-gs-core.sh"
+W="$(mktemp -d)"; GS_CORE_LINK=""; trap 'rm -rf "$W"; [ -z "$GS_CORE_LINK" ] || rm -f "$GS_CORE_LINK"' EXIT
 mkdir "$W/src"; unzip -q "$PACK" -d "$W/src" </dev/null || { echo "  FAIL  could not unzip $(basename "$PACK")" >&2; exit 2; }
+link_gs_core "$CLOUD" "$W/src" "${GS_CORE:-}" || exit 2
 rc=0
 bash "$CLOUD/tools/publish_pack.sh" --dry-run --no-import --source "$W/src" --id pack-gate --version 0.0.0 --out "$W/out" >"$W/dry.log" 2>&1 || rc=$?
 if [ "$rc" = 0 ]; then

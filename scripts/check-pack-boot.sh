@@ -73,6 +73,9 @@ done < "$COMPAT/addons.lock"
 [ $bad -eq 0 ] || exit 2
 
 mkdir "$W/src"; unzip -q "$PACK" -d "$W/src"
+. "$(dirname "$0")/lib-gs-core.sh"
+link_gs_core "$CLOUD" "$W/src" "${GS_CORE:-}" || exit 2
+trap 'rm -rf "$W"; [ -z "$GS_CORE_LINK" ] || rm -f "$GS_CORE_LINK"' EXIT
 export GS_PACK_BOOT_CACHE="$W/cache"
 # The same dry-run build publish_pack.sh boots (manifest and objects, nothing sent), then the same probe.
 bash "$CLOUD/tools/publish_pack.sh" --dry-run --no-import --source "$W/src" --id pack-boot --version 0.0.0 --out "$W/out" >"$W/dry.log" 2>&1 \
