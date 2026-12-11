@@ -194,6 +194,7 @@ Every repository in the family, the games and the addons alike, calls these work
 - [`docs/ci-speedups.md`](docs/ci-speedups.md): CI and test speedups.
 - [`docs/efficiency-rollout.md`](docs/efficiency-rollout.md): turning the efficiency gates on and scheduling the nightly report.
 - [`docs/web-template.md`](docs/web-template.md): the custom web export template.
+- [`docs/native-template.md`](docs/native-template.md): the Windows and Linux release templates that compress textures at runtime, and their gate.
 - [`docs/history.md`](docs/history.md): what changed and why.
 
 ## Status

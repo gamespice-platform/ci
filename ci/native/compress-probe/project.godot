@@ -1,0 +1,13 @@
+; The native compress gate's probe project (scripts/check-native-compress.sh). Forward+ on purpose: betsy, the
+; compressor a release template can carry, needs a local RenderingDevice.
+config_version=5
+
+[application]
+
+config/name="compress-probe"
+run/main_scene="res://probe.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+
+[rendering]
+
+textures/vram_compression/import_s3tc_bptc=true
