@@ -2,7 +2,7 @@
 # The native desktop builds of a game: <name>-<version>-windows-x86_64.zip and -linux-x86_64.zip.
 #
 #   scripts/package-native.sh <project-dir> <version> --out DIR --godot BIN [--name NAME]
-#                             [--platforms "windows linux"] [--presets FILE] [--templates-cache DIR]
+#                             [--platforms "windows linux"] [--presets FILE] [--allow-split] [--templates-cache DIR]
 #
 # Run it after `resolve-deps.sh <project-dir>` (the addons are linked in). Per platform it:
 #   1. unpacks the native libraries the project pins ("# bootstrap-natives: gs-sim v0.2.45 [libdir]"
@@ -21,14 +21,15 @@
 #      exe, the pck and every dll;
 #   5. zips <name>-<version>-<platform>/ into DIR and rewrites DIR/SHA256SUMS over every file in it.
 # The cfg/*.yml include filter is checked first (check-export-filter.sh). Export templates come from
-# fetch-export-templates.sh. GS_NATIVES_BASE replaces https://github.com/gamespice-platform (tests).
+# fetch-export-templates.sh. A zip over 2000000000 bytes (GS_NATIVE_MAX_ASSET_BYTES) fails, naming the ten
+# largest paths in the pck (pck-top.py), unless --allow-split (or GS_NATIVE_ALLOW_SPLIT=1) splits it into parts. GS_NATIVES_BASE replaces https://github.com/gamespice-platform (tests).
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [ $# -ge 2 ] || usage
 PROJECT=$1 VERSION=$2; shift 2
-OUT="" NAME="" GODOT_BIN="${GODOT:-}" PLATFORMS="windows linux" PRESETS="" TCACHE="$HOME/.godot-ci"
+OUT="" NAME="" GODOT_BIN="${GODOT:-}" PLATFORMS="windows linux" PRESETS="" ALLOW_SPLIT="${GS_NATIVE_ALLOW_SPLIT:-0}" TCACHE="$HOME/.godot-ci"
 while [ $# -gt 0 ]; do
     case $1 in
         --out) OUT=$2; shift 2 ;;
@@ -36,6 +37,7 @@ while [ $# -gt 0 ]; do
         --godot) GODOT_BIN=$2; shift 2 ;;
         --platforms) PLATFORMS=$2; shift 2 ;;
         --presets) PRESETS=$2; shift 2 ;;
+        --allow-split) ALLOW_SPLIT=1; shift ;;
         --templates-cache) TCACHE=$2; shift 2 ;;
         *) usage ;;
     esac
@@ -205,16 +207,27 @@ build_platform() {   # <windows|linux>
         [ -n "$lib" ] || continue
         grep -qxF "$top/$lib" <<< "$listing" || { printf 'FAIL %s is missing from %s\n' "$lib" "$top.zip" >&2; return 1; }
     done <<< "$(ext_libs "$os")"
-    rm -rf "${WORK:?}/${plat:?}"   # the zip is kept; a 4 GB stage tree per platform is not
+    STAGE_KEEP="$stage"   # the size gate below reads the pck; the stage is removed after it
     printf 'built %s (%s)\n' "$top.zip" "$(du -h "$OUT/$top.zip" | cut -f1)" >&2
-    # A GitHub release asset is capped at 2 GiB. A game whose textures make a bigger
-    # pack ships the verified zip as numbered parts: cat <zip>.0* > <zip> joins them.
+    # A GitHub release asset is capped at 2 GiB, and the CDN delivers maps, weapon packs and
+    # avatars: a native zip over the cap means something the CDN serves is inside it. That is a
+    # failure, with the biggest paths named, unless --allow-split says to ship numbered parts.
     if [ "$(stat -c %s "$OUT/$top.zip")" -gt "$MAX_ASSET" ]; then
+        if [ "$ALLOW_SPLIT" != 1 ]; then
+            printf 'FAIL %s is %s bytes, over %s: nothing the CDN delivers belongs in a native build.\n' \
+                "$top.zip" "$(stat -c %s "$OUT/$top.zip")" "$MAX_ASSET" >&2
+            printf 'Add the folders below to exclude_filter in the preset (export_presets.example.cfg), or pass --allow-split.\n' >&2
+            python3 "$SELF_DIR/pck-top.py" "$STAGE_KEEP/$pck" --project "$PROJECT" --top 10 >&2 \
+                || unzip -Zl "$OUT/$top.zip" | sort -k4 -n -r | head -10 >&2
+            rm -f "${OUT:?}/${top:?}.zip"
+            return 1
+        fi
         split -b "$MAX_ASSET" -d -a 2 --numeric-suffixes=1 "$OUT/$top.zip" "$OUT/$top.zip.0" || return 1
         rm -f "${OUT:?}/${top:?}.zip"
         printf 'split %s into %s part(s) (over %s bytes); cat %s.0* > %s joins them\n' \
             "$top.zip" "$(ls "$OUT/$top.zip".0* | wc -l)" "$MAX_ASSET" "$top.zip" "$top.zip" >&2
     fi
+    rm -rf "${WORK:?}/${plat:?}"   # the zip is kept; a 4 GB stage tree per platform is not
 }
 
 "$SELF_DIR/fetch-export-templates.sh" --cache "$TCACHE" >/dev/null || { printf 'FAIL the export templates could not be installed\n' >&2; exit 1; }
