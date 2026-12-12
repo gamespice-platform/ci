@@ -228,6 +228,24 @@ class PackageNative(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("GDScript fallback", r.stderr)
 
+    def test_an_unpinned_runtime_native_names_the_pin_line_to_add(self):
+        self.natives()
+        base = os.path.join(self.project, "addons", "gs_net", "native")
+        write(os.path.join(base, "gs_net_native.cfg"),
+              'entry_symbol = "x"\nlinux.release.x86_64 = "bin/libn.so"\nwindows.release.x86_64 = "bin/n.dll"\n')
+        r = self.run_native()
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("# bootstrap-natives: gs-net <release tag> native/bin", r.stderr)
+
+    def test_a_pinned_runtime_native_gets_no_pin_hint(self):
+        self.natives(repo="gs-net", addon="gs_net")
+        base = os.path.join(self.project, "addons", "gs_net", "native")
+        write(os.path.join(base, "gs_net_native.cfg"),
+              'entry_symbol = "x"\nlinux.release.x86_64 = "bin/libn.so"\nwindows.release.x86_64 = "bin/n.dll"\n')
+        r = self.run_native()
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("has no pin", r.stderr)
+
 
 class FetchExportTemplates(unittest.TestCase):
     def test_a_wrong_checksum_is_fatal_and_deletes_the_download(self):

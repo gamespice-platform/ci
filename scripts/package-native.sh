@@ -135,6 +135,15 @@ rt_libs() {   # <os>
     done
 }
 
+# When no `# bootstrap-natives:` pin covers the cfg's addon, nothing fetched its library: name the line to add.
+unpinned_hint() {   # <cfg>
+    local addon
+    addon=$(basename "$(dirname "$(dirname "$1")")")
+    if pins | awk -v a="$addon" '$3==a {f=1} END {exit !f}'; then return 0; fi
+    printf '; addons/%s has no pin, so nothing fetched its library: add "# bootstrap-natives: gs-%s <release tag> native/bin" above its /addons/%s line in .gitignore' \
+        "$addon" "${addon#gs_}" "$addon"
+}
+
 fail() { printf 'FAIL %s\n' "$*" >&2; FAILED=1; }
 
 build_platform() {   # <windows|linux>
@@ -175,7 +184,8 @@ build_platform() {   # <windows|linux>
     while IFS=$'\t' read -r cfg lib; do
         [ -n "$cfg" ] || continue
         n=$(basename "$cfg" .cfg)
-        if [ -z "$lib" ] || [ ! -s "$(dirname "$cfg")/$lib" ]; then fail "$n has no $plat library${lib:+ ($lib)}: the build would run its GDScript fallback"; continue; fi
+        if [ -z "$lib" ] || [ ! -s "$(dirname "$cfg")/$lib" ]; then
+            fail "$n has no $plat library${lib:+ ($lib)}: the build would run its GDScript fallback$(unpinned_hint "$cfg")"; continue; fi
         mkdir -p "$stage/$n/$(dirname "$lib")" && cp "$cfg" "$stage/$n/" && cp "$(dirname "$cfg")/$lib" "$stage/$n/$lib" \
             && printf 'ok    %s/%s bundled\n' "$n" "$lib" >&2
     done <<< "$(rt_libs "$os")"
