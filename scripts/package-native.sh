@@ -20,13 +20,18 @@
 #      that does not load, or a timeout. Windows cannot run here, so its zip is checked to hold the
 #      exe, the pck and every dll;
 #   5. zips <name>-<version>-<platform>/ into DIR and rewrites DIR/SHA256SUMS over every file in it.
+# No map pack is ever in the pck: maps, worlds and courses come from the CDN at runtime (a dropped or
+# uploaded map file loads from its own path, not res://). The folders are the ones the game's .gitignore
+# links from a *-maps repository ("# bootstrap-link: <x>-maps/..." above "/path") plus maps/custom,
+# maps/imported[_dm] and worlds[_dm]. They are appended to the preset's exclude_filter, and the pck
+# is read after the export: a file under any of them fails the build, naming the folder.
 # The cfg/*.yml include filter is checked first (check-export-filter.sh). Export templates come from
 # fetch-export-templates.sh. A zip over 2000000000 bytes (GS_NATIVE_MAX_ASSET_BYTES) fails, naming the ten
 # largest paths in the pck (pck-top.py), unless --allow-split (or GS_NATIVE_ALLOW_SPLIT=1) splits it into parts. GS_NATIVES_BASE replaces https://github.com/gamespice-platform (tests).
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-usage() { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [ $# -ge 2 ] || usage
 PROJECT=$1 VERSION=$2; shift 2
 OUT="" NAME="" GODOT_BIN="${GODOT:-}" PLATFORMS="windows linux" PRESETS="" ALLOW_SPLIT="${GS_NATIVE_ALLOW_SPLIT:-0}" TCACHE="$HOME/.godot-ci"
@@ -68,7 +73,28 @@ restore() {
 trap restore EXIT
 
 "$SELF_DIR/check-export-filter.sh" "$PROJECT" >&2 || exit 1
+
+# Folders (no slashes at the ends) that belong to a CDN map pack and so never go in a native build.
+map_paths() {
+    printf '%s\n' maps/custom maps/imported maps/imported_dm worlds worlds_dm
+    [ -f "$PROJECT/.gitignore" ] || return 0
+    # link=1: a maps link is waiting for its path; link=2: paths printed, more consecutive ones follow.
+    awk '/^# bootstrap-link: [^ ]*maps[^ \/]*\// { link=1; next }
+         /^#/ { if (link == 2) link=0; else if ($0 ~ /^# bootstrap-link:/) link=0; next }
+         link && /^\/[^*!]/ { p=$0; sub(/^\//,"",p); sub(/\/$/,"",p); print p; link=2; next }
+         { link=0 }' "$PROJECT/.gitignore"
+}
+MAP_PATHS=$(map_paths | sort -u)
+
+# Append "<folder>/*" for every map folder to each preset's exclude_filter.
+add_map_excludes() {
+    local extra="" p
+    while read -r p; do [ -n "$p" ] && extra="$extra, $p/*"; done <<< "$MAP_PATHS"
+    sed -i -E "/^exclude_filter=/ s#\"\$#${extra}\"#" "$PROJECT/export_presets.cfg"
+}
+
 [ "$PRESETS" = "$PROJECT/export_presets.cfg" ] || cp "$PRESETS" "$PROJECT/export_presets.cfg" || exit 1
+add_map_excludes
 
 # The name of the preset for a Godot platform string.
 preset_name() {
@@ -169,6 +195,18 @@ build_platform() {   # <windows|linux>
     [ -s "$stage/$exe" ] || { printf 'FAIL no %s was written; the end of the export log:\n' "$exe" >&2; tail -n 15 "$log" >&2; return 1; }
     [ -s "$stage/$pck" ] || { printf 'FAIL no %s beside %s (the preset must not embed the pck: binary_format/embed_pck=false)\n' "$pck" "$exe" >&2; return 1; }
     chmod +x "$stage/$exe"
+    # The hard gate: the pck holds no CDN map pack, whatever the preset's filters said.
+    local forbid=() p
+    while read -r p; do [ -n "$p" ] && forbid+=(--forbid "$p"); done <<< "$MAP_PATHS"
+    python3 "$SELF_DIR/pck-top.py" "$stage/$pck" --project "$PROJECT" --top 5 "${forbid[@]}" >"$WORK/pck.txt" 2>"$WORK/pck.err"
+    rc=$?
+    if [ "$rc" -eq 3 ]; then
+        cat "$WORK/pck.err" >&2
+        printf 'FAIL %s holds CDN map content (listed above): native builds download maps at runtime; add the folder to exclude_filter in the preset\n' "$pck" >&2
+        return 1
+    fi
+    [ "$rc" -eq 0 ] || { printf 'FAIL could not read %s (pck-top exit %s)\n' "$pck" "$rc" >&2; cat "$WORK/pck.err" >&2; return 1; }
+    head -1 "$WORK/pck.txt" | sed 's/^/ok    /' >&2
 
     FAILED=0
     while IFS=$'\t' read -r ext lib; do

@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """The largest paths inside a Godot 4 .pck, for the native size gate.
 
-    scripts/pck-top.py <file.pck> [--project DIR] [--top 10]
+    scripts/pck-top.py <file.pck> [--project DIR] [--top 10] [--forbid PREFIX ...]
 
 Reads the pck directory (format 2 and 3: header, directory at dir_offset). An imported texture
 or sound is stored as .godot/imported/<name>-<md5>.ctex; with --project, each is named by the
 source file whose .import points at it (and so by its folder), so the report says
 "worlds_dm/caen-b07/textures/x.png" and not a hash. Prints the top files and the top
 two-level folders, in MiB. Exit 2 when the file is not a pck.
+
+--forbid PREFIX (repeatable) turns it into a gate: any file at or under PREFIX/ (res:// paths,
+imports counted under their source) is listed with its size, and the exit code is 3. The native
+build uses it to prove no CDN map pack is inside the pck.
 """
 import argparse
 import collections
@@ -63,6 +67,7 @@ def main():
     ap.add_argument("pck")
     ap.add_argument("--project")
     ap.add_argument("--top", type=int, default=10)
+    ap.add_argument("--forbid", action="append", default=[], metavar="PREFIX")
     a = ap.parse_args()
     try:
         ents = list(entries(a.pck))
@@ -71,9 +76,14 @@ def main():
         return 2
     src = import_sources(a.project) if a.project else {}
     files, folders = collections.Counter(), collections.Counter()
+    forbid = [p.strip("/") + "/" for p in a.forbid if p.strip("/")]
+    hits = collections.Counter()
     for name, size in ents:
         if name.startswith(".godot/imported/"):
             name = src.get(name, name)
+        for pre in forbid:
+            if name.startswith(pre):
+                hits[pre.rstrip("/")] += size
         files[name] += size
         folders["/".join(name.split("/")[:2])] += size
     total = sum(files.values())
@@ -84,6 +94,10 @@ def main():
     print("largest %d folders (two levels, imports counted under their source):" % a.top)
     for name, size in folders.most_common(a.top):
         print("  %7.1f MiB  %s/" % (size / 1048576, name))
+    if hits:
+        for pre, size in sorted(hits.items()):
+            print("FORBIDDEN %s/ is in the pck (%.1f MiB)" % (pre, size / 1048576), file=sys.stderr)
+        return 3
     return 0
 
 

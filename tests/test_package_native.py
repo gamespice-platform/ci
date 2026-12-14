@@ -29,7 +29,18 @@ done
 [ -z "${STUB_NO_EXPORT:-}" ] || exit 0
 mkdir -p "$(dirname "$path")"
 printf '#!/usr/bin/env bash\n%s\nexit %s\n' "${STUB_BOOT_OUTPUT:+echo \"$STUB_BOOT_OUTPUT\"}" "${STUB_BOOT_EXIT:-0}" > "$path"
-printf 'pck' > "${path%.*}.pck"
+python3 - "${path%.*}.pck" <<'PY'
+import os, struct, sys
+names = [n for n in os.environ.get("STUB_PCK_FILES", "res://project.godot").split(",") if n]
+body = b"x" * int(os.environ.get("STUB_PCK_BYTES", "10"))
+head = b"GDPC" + struct.pack("<I", 2) + b"\0" * 24 + struct.pack("<Q", 64 + len(body))
+with open(sys.argv[1], "wb") as f:
+    f.write(head.ljust(64, b"\0") + body + struct.pack("<I", len(names)))
+    for n in names:
+        raw = n.encode() + b"\0"
+        raw += b"\0" * (-len(raw) % 4)
+        f.write(struct.pack("<I", len(raw)) + raw + struct.pack("<QQ", 64, len(body)) + b"\0" * 20)
+PY
 '''
 
 PRESETS = '''[preset.0]
@@ -135,12 +146,39 @@ class PackageNative(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.project, "export_presets.cfg")),
                          "the installed presets file is removed again")
 
+    def test_a_pck_holding_a_cdn_map_pack_fails_and_names_the_folder(self):
+        self.natives()
+        r = self.run_native(STUB_PCK_FILES="res://project.godot,res://maps/custom/pgc_a.bin,res://maps/pg_flatgrass.tscn")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("FORBIDDEN maps/custom/", r.stderr)
+        self.assertNotIn("maps/pg_flatgrass", r.stderr)
+        self.assertEqual([f for f in os.listdir(self.out) if f.endswith(".zip")], [])
+
+    def test_a_folder_the_gitignore_links_from_a_maps_repository_is_forbidden_and_excluded(self):
+        self.natives()
+        with open(os.path.join(self.project, ".gitignore"), "a") as f:
+            f.write("# bootstrap-link: mg-wipeout-maps/courses ci\n/courses\n"
+                    "# bootstrap-link: some-addon/bits\n/bits\n")
+        write(os.path.join(self.project, "export_presets.cfg"), PRESETS.replace(
+            'export_path="build/lin', 'exclude_filter="tools/*"\nexport_path="build/lin'))
+        r = self.run_native(STUB_PCK_FILES="res://project.godot,res://courses/c1.json,res://bits/b.json")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("FORBIDDEN courses/", r.stderr)
+        self.assertNotIn("FORBIDDEN bits/", r.stderr)
+        cfg = open(os.path.join(self.project, "export_presets.cfg")).read()
+        self.assertNotIn("courses/*", cfg)   # the game's own file is put back untouched
+
+    def test_the_default_preset_excludes_the_cdn_map_folders(self):
+        cfg = open(os.path.join(ROOT, "ci", "native", "export_presets.cfg")).read()
+        for p in ("maps/custom/*", "worlds/*", "worlds_dm/*", "maps/imported_dm/*"):
+            self.assertIn(p, cfg)
+
     def test_a_zip_over_the_release_asset_cap_fails_and_names_the_biggest_paths(self):
         self.natives()
         r = self.run_native(GS_NATIVE_MAX_ASSET_BYTES="300")
         self.assertEqual(r.returncode, 1)
         self.assertIn("over 300", r.stderr)
-        self.assertIn("mygame.pck", r.stderr)
+        self.assertIn("project.godot", r.stderr)   # the biggest paths in the pck are named
         self.assertEqual([f for f in os.listdir(self.out) if f.endswith(".zip")], [])
 
     def test_a_zip_over_the_release_asset_cap_is_split_into_joinable_parts_when_allowed(self):
