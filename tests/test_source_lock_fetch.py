@@ -58,6 +58,36 @@ class FetchScript(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
 
 
+    def fallback_run(self, t, env):
+        cloud, proj = os.path.join(t, "cloud"), os.path.join(t, "proj")
+        os.makedirs(proj); os.makedirs(os.path.join(cloud, "tools"))
+        # The origin refuses; only a --cdn base answers, and the stub records which one.
+        open(os.path.join(cloud, "tools", "lock_verify.sh"), "w").write(
+            '#!/bin/bash\n[ "$5" = --cdn ] || exit 1\necho "$6" >> "$4/bases.txt"\n[ "$6" = https://good.invalid ]\n')
+        open(os.path.join(proj, "source.lock.json"), "w").write("{}")
+        out = subprocess.run(["bash", FETCH, proj, cloud], capture_output=True, text=True, env={**os.environ, **env})
+        bases = os.path.join(proj, "bases.txt")
+        return out, (open(bases).read().split() if os.path.exists(bases) else [])
+
+    def test_a_refusing_origin_falls_back_to_each_base_in_turn(self):
+        with tempfile.TemporaryDirectory() as t:
+            out, bases = self.fallback_run(t, {"GS_CDN_FALLBACK": "https://bad.invalid https://good.invalid https://never.invalid"})
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual(bases, ["https://bad.invalid", "https://good.invalid"])
+
+    def test_no_fallback_when_it_is_empty(self):
+        with tempfile.TemporaryDirectory() as t:
+            out, bases = self.fallback_run(t, {"GS_CDN_FALLBACK": ""})
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(bases, [])
+
+    def test_the_default_fallback_names_the_unchallenged_hosts(self):
+        with tempfile.TemporaryDirectory() as t:
+            out, bases = self.fallback_run(t, {})
+            self.assertIn("storez-us-east-01.gamespice.net", open(FETCH).read())
+            self.assertEqual(bases, ["https://storez-us-east-01.gamespice.net", "https://dotgames.org"])
+
+
 class ResolveDeps(unittest.TestCase):
     def run_resolve(self, t, cloud_code):
         proj, cloud = os.path.join(t, "proj"), os.path.join(t, "gs-cloud")
