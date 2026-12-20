@@ -77,7 +77,7 @@ repo = os.environ["SERVER_REPO"]
 
 def fetch(owner_repo, ref, path):
     url = f"https://raw.githubusercontent.com/{owner_repo}/{ref}/{path}"
-    req = urllib.request.Request(url)
+    req = urllib.request.Request(url, headers={"User-Agent": "gs-ci-server-compat/1"})
     if token:
         req.add_header("Authorization", f"token {token}")
     try:
