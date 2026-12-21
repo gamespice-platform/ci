@@ -21,7 +21,7 @@
 # official templates when OFFICIAL_DIR has them), SHA256SUMS. A drop-in for fetch-export-templates.sh's cache
 # directory. It never installs or publishes anything. docs/native-template.md has the measurements.
 # --profile perf (default bc): the same build for x86-64-v2 (SSE4.2/POPCNT, every x86-64 CPU since about 2009; no
-# AVX/FMA, so float results match the stock build) with the modules a desktop game never reaches turned off
+# AVX/FMA, so float results match the stock build) with the modules that register no engine class turned off
 # (PERF_DISABLED_MODULES). A release target already compiles with optimize=speed (-O3) and production=yes LTO. Its own default WORK, so the
 # two object caches never rebuild each other. Whether it is faster is a per-game measurement: docs/native-template.md.
 set -euo pipefail
@@ -56,9 +56,9 @@ cd "$WORK"
 
 # bc: the one switch that differs from the official build.
 COMMON=(target=template_release production=yes debug_symbols=no betsy_export_templates=yes)
-# perf: modules no desktop game here reaches at runtime (editor-only bakers, XR, video, camera, UPnP, JSON-RPC, FBX
-# import, C#, interactive music). WebRTC and VisualShader stay: games probe for the first and may ship the second.
-PERF_DISABLED_MODULES="mono openxr webxr mobile_vr camera theora upnp jsonrpc xatlas_unwrap lightmapper_rd objectdb_profiler fbx interactive_music"
+# perf: only modules that register no engine class. A Rust GDExtension (godot-rust) looks up every class of the engine API when it loads and
+# panics on the first one missing, so turning off openxr, fbx, theora... disables the extension even if the game never uses them.
+PERF_DISABLED_MODULES="mono camera xatlas_unwrap objectdb_profiler"
 if [ "$PROFILE" = perf ]; then
     COMMON+=("ccflags=-march=x86-64-v2" "linkflags=-march=x86-64-v2")
     for m in $PERF_DISABLED_MODULES; do COMMON+=("module_${m}_enabled=no"); done

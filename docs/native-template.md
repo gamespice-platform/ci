@@ -38,10 +38,10 @@ Gate, exported probe on an RTX 2070 (Vulkan, Forward+):
 
 ## The perf profile
 
-`--profile perf` builds the same templates for `-march=x86-64-v2` (SSE4.2 and POPCNT; no AVX or FMA, so float results match the official build, which matters for lockstep netcode) and with the modules a desktop game rarely uses turned off (`PERF_DISABLED_MODULES`: mono, the XR modules, camera, theora, upnp, jsonrpc, the lightmapper and xatlas, the objectdb profiler, fbx, interactive_music). WebRTC and VisualShader stay in. It has its own default work directory (`template-build-perf`). A release target already builds with `optimize=speed` (`-O3`) and `production=yes` (LTO), so the profile has no other levers.
+`--profile perf` builds the same templates for `-march=x86-64-v2` (SSE4.2 and POPCNT; no AVX or FMA, so float results match the official build, which matters for lockstep netcode) and with the modules that register no engine class turned off (`PERF_DISABLED_MODULES`: mono, camera, xatlas_unwrap, objectdb_profiler). It has its own default work directory (`template-build-perf`). A release target already builds with `optimize=speed` (`-O3`) and `production=yes` (LTO), so the profile has no other levers.
 
 The script carries a `# gpu-offload: ok` marker, so `hv <checkout> local bash scripts/build-native-templates.sh ... --out out-perf` runs it on the build box and copies `out-perf/` back. An LTO link of the Linux template peaks at about 9 GB, more than the 6 GB a suite job gets (it is killed with rc 143), so raise the cap and pin the box: `env GPU_BOX=<build box> GPU_SUITE_MAX_GB=24`. Without the pin, a killed job falls back to the local queue.
 
-Disabling a module removes its classes. Before shipping a perf template, check that the game names none of them (`ClassDB.class_exists` probes are fine).
+Do not turn off a module that registers classes, even one the game never uses (openxr, webxr, mobile_vr, theora, upnp, jsonrpc, fbx, interactive_music). A Rust GDExtension built with godot-rust looks up every class of the engine API when it loads and panics on the first one missing (`Failed to load class method OpenXRExtensionWrapper::get_openxr_api`). The game still starts, on its script fallbacks, so a benchmark compares two different programs. Before trusting a measurement, check that the log has no `Failed to load class method` line.
 
 Not done here: a runtime gate for the Windows template (it needs a Windows box), publishing the templates, and switching `fetch-export-templates.sh` to them.
