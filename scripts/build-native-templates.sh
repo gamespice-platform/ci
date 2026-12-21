@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the Godot 4.7.2 desktop release templates (Windows x86_64, Linux x86_64) with runtime BC compression.
-#   scripts/build-native-templates.sh [--platforms "windows linux"] [--jobs N] [--work DIR] [--out DIR]
+#   scripts/build-native-templates.sh [--platforms "windows linux"] [--profile bc|perf] [--jobs N] [--work DIR] [--out DIR]
+# gpu-offload: ok   (heavy hands it to the build box; pass --out as a path inside the checkout to get the binaries back)
 # Why: the official 4.7.2 release templates have no S3TC compressor. etcpak registers
 # Image::_image_compress_bc_func only under TOOLS_ENABLED, and betsy (the GPU compressor) is left out of
 # templates unless betsy_export_templates=yes. So a runtime Image.compress(COMPRESS_S3TC) in an exported
@@ -19,11 +20,16 @@
 # linux_release.x86_64, version.txt, BUILD.txt (flags, compiler, per-target build seconds), SIZES.txt (vs the
 # official templates when OFFICIAL_DIR has them), SHA256SUMS. A drop-in for fetch-export-templates.sh's cache
 # directory. It never installs or publishes anything. docs/native-template.md has the measurements.
+# --profile perf (default bc): the same build for x86-64-v2 (SSE4.2/POPCNT, every x86-64 CPU since about 2009; no
+# AVX/FMA, so float results match the stock build) with the modules a desktop game never reaches turned off
+# (PERF_DISABLED_MODULES). A release target already compiles with optimize=speed (-O3) and production=yes LTO. Its own default WORK, so the
+# two object caches never rebuild each other. Whether it is faster is a per-game measurement: docs/native-template.md.
 set -euo pipefail
 GODOT_TAG=4.7.2-stable
 GODOT_COMMIT_PREFIX=ed1daf0bf
 SCONS_VERSION=4.9.1
-WORK="${WORK:-$HOME/native-template-build}"
+WORK="${WORK:-}"
+PROFILE="bc"
 OUT=""
 JOBS="$(nproc)"
 PLATFORMS="windows linux"
@@ -32,17 +38,31 @@ while [ $# -gt 0 ]; do
     case $1 in
         --platforms) PLATFORMS=${2:?"windows linux"}; shift 2 ;;
         --jobs) JOBS=${2:?N}; shift 2 ;;
+        --profile) PROFILE=${2:?bc|perf}; shift 2 ;;
         --work) WORK=${2:?DIR}; shift 2 ;;
         --out) OUT=${2:?DIR}; shift 2 ;;
         *) echo "build-native-templates: unknown argument '$1'" >&2; exit 2 ;;
     esac
 done
+case $PROFILE in bc) suffix= ;; perf) suffix=-perf ;; *) echo "build-native-templates: unknown profile '$PROFILE'" >&2; exit 2 ;; esac
+# A build box keeps its large disk at /mnt/fast; the home disk is the fallback.
+if [ -z "$WORK" ]; then
+    if [ -d /mnt/fast ] && [ -w /mnt/fast ]; then WORK=/mnt/fast/template-build$suffix; else WORK=$HOME/native-template-build$suffix; fi
+fi
 OUT=${OUT:-$WORK/out}
 mkdir -p "$WORK" "$OUT"
+OUT=$(cd "$OUT" && pwd)
 cd "$WORK"
 
-# The one switch that differs from the official build.
+# bc: the one switch that differs from the official build.
 COMMON=(target=template_release production=yes debug_symbols=no betsy_export_templates=yes)
+# perf: modules no desktop game here reaches at runtime (editor-only bakers, XR, video, camera, UPnP, JSON-RPC, FBX
+# import, C#, interactive music). WebRTC and VisualShader stay: games probe for the first and may ship the second.
+PERF_DISABLED_MODULES="mono openxr webxr mobile_vr camera theora upnp jsonrpc xatlas_unwrap lightmapper_rd objectdb_profiler fbx interactive_music"
+if [ "$PROFILE" = perf ]; then
+    COMMON+=("ccflags=-march=x86-64-v2" "linkflags=-march=x86-64-v2")
+    for m in $PERF_DISABLED_MODULES; do COMMON+=("module_${m}_enabled=no"); done
+fi
 
 [ -d venv ] || python3 -m venv venv
 venv/bin/pip install -q "scons==$SCONS_VERSION"
@@ -54,7 +74,7 @@ case $head in "$GODOT_COMMIT_PREFIX"*) ;; *) echo "build-native-templates: godot
 [ -z "$(git -C godot status --porcelain --untracked-files=no)" ] || { echo "build-native-templates: the godot tree has local changes" >&2; exit 3; }
 
 {
-    echo "godot $GODOT_TAG ($head) scons $SCONS_VERSION jobs $JOBS"
+    echo "godot $GODOT_TAG ($head) scons $SCONS_VERSION jobs $JOBS profile $PROFILE"
     echo "flags: ${COMMON[*]}"
 } > "$OUT/BUILD.txt"
 
