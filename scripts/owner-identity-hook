@@ -266,6 +266,22 @@ check_lock_served() {   # $1 = sha being pushed, $2 = the remote's sha
     return 0
 }
 
+# A push that changes .gitignore or requires.floor.json: no "# bootstrap-natives:" pin may be an addon release
+# below the floor (gs-ci/scripts/check-native-pins.py; game-hungario pinned gs_net API 23, floor 33).
+check_native_pins() {   # $1 = sha being pushed, $2 = the remote's sha
+    [ -f "$GATE_SCRIPTS/check-native-pins.py" ] || return 0
+    git cat-file -e "$1:requires.floor.json" 2>/dev/null || return 0
+    if git cat-file -e "$2^{commit}" 2>/dev/null && git diff --quiet "$2" "$1" -- .gitignore requires.floor.json 2>/dev/null; then return 0; fi
+    tmp=$(mktemp -d) || return 0
+    git archive "$1" -- .gitignore requires.floor.json 2>/dev/null | tar -x -C "$tmp" 2>/dev/null
+    o=$(python3 -I "$GATE_SCRIPTS/check-native-pins.py" "$tmp" "$GATE_SIBLINGS" 2>&1); r=$?
+    rm -rf "$tmp"
+    [ $r = 0 ] && return 0
+    echo "pre-push: refusing, a native pin is below requires.floor.json:" >&2
+    printf '%s\n' "$o" | head -10 | sed 's/^/  /' >&2
+    return 1
+}
+
 rc=0
 case "$hook" in
     pre-commit|pre-merge-commit)
@@ -309,6 +325,7 @@ case "$hook" in
             for line in $(printf '%s\n' "$input" | awk '$4 != "" && $2 !~ /^0+$/ && ($3 == "refs/heads/main" || $3 == "refs/heads/master") { print $2 ":" $4 }'); do
                 check_gates "${line%%:*}" "${line#*:}" || exit 1
                 check_vendored_art "${line%%:*}" || exit 1
+                check_native_pins "${line%%:*}" "${line#*:}" || exit 1
                 check_lock_served "${line%%:*}" "${line#*:}" || exit 1
             done
         fi
