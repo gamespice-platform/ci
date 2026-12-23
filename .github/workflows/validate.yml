@@ -259,6 +259,11 @@ jobs:
             - name: Scripts load by path, not uid://
               run: python3 gs-ci/scripts/check-no-uid-loads.py project
 
+            # A loop over Dictionary[<Node or Object class>, V] that meets a freed key (a player who left) crashes
+            # a release build; a debug build only logs it. Escape: a `freed-key: allow <reason>` comment.
+            - name: No dictionary typed by a freeable key
+              run: python3 gs-ci/scripts/check-freed-keys.py project
+
             # Every content.lock.json pin must still be served by the CDN with the pinned manifest hash
             # (fc-weapons 1.3.0 vanished and FC drew stand-in weapons). Offline is a skip, never a red;
             # behind-latest is a warning. GS_LOCK_SERVED=off skips.
