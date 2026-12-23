@@ -133,7 +133,7 @@ Opt in with `hygiene: true`. Each gate has a shrink-only baseline under `ci/effi
 | `check-comments.py` | Comment blocks over 3 lines, banners, commented-out code and history (dates, "found by"). |
 | `check-logging.py` | A `const CHANNEL` in a file that never logs, `push_warning` calls, and runtime `print` (examples, tools and editor scripts are exempt). |
 | `check-markdown-wrap.py` | Paragraphs hard-wrapped over several lines in a `.md`. |
-| `check-texture-memory.py` | A texture of 2048 px or more whose `.import` is not VRAM compressed (`compress/mode` 2 or 4): the fleet's importer defaults keep 3D textures lossless, 4 to 8 times the memory. |
+| `check-texture-memory.py` | A texture of 2048 px or more whose `.import` is not VRAM compressed (`compress/mode` 2 or 4): the fleet's importer defaults keep 3D textures lossless, 4 to 8 times the memory. Also a tracked `.glb` over 60000 triangles or 24 surfaces (draw calls), baseline `ci/efficiency/model-budget.tsv`. |
 | `texture-vram-audit.py` | Not a gate: lists the lossless or lossy `.import` textures of a repository with their resident MiB and, with `--apply`, rewrites them to VRAM compression (`compress/mode=2`, normal maps flagged). Compare frames before keeping the change. |
 | `check-suite-checks.py` | A suite whose `const CHECKS` differs from the total in its last log. |
 | `check-generated.py` | A generated file that differs from what its command in `ci/generated.tsv` produces. |

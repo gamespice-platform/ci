@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Texture memory: a texture of 2048 px or more imported uncompressed (lossless, lossy or VRAM uncompressed).
+"""Asset budget: large textures imported uncompressed, and models over the triangle or surface budget.
 
     scripts/check-texture-memory.py [--update|--init] [--baseline F] [--top N] <project-dir>
 
@@ -11,14 +11,23 @@ compress/mode=2 (VRAM compressed) or 4 (Basis Universal), a texture stays RGBA8/
 Addon imports (addons/*/, tracked in the addon repos and in games that vendor one) count too: fc-weapons
 kept 75 model textures lossless, 43 of them 2048 px, ~700 MB of a 64-player client's VRAM (2026-12-11).
 Keys are texture paths, values their resident KiB (mipmaps included). A large UI image that has
-to stay lossless goes in the baseline (ci/efficiency/texture-memory.tsv). See effgate.py.
+to stay lossless goes in the baseline (ci/efficiency/texture-memory.tsv).
+
+Models (tracked .glb): at most MAX_TRIS triangles and MAX_SURFACES surfaces (primitives summed over
+the mesh nodes, one draw call each). Set 2026-12-23 from the Fatal Contact and Zombie Zone spread:
+triangles p90 52k and max 59.5k (fc-weapons guns), surfaces p50 1 to 5, with grenades and sights of
+28 to 61 one-part nodes as the outliers. Untracked (fetched) models are not seen. Keys are
+tris:<path> and surfaces:<path>; their baseline is ci/efficiency/model-budget.tsv. See effgate.py.
 """
+import json
 import os
 import struct
 import sys
 import effgate
 
 MIN_SIDE = 2048
+MAX_TRIS = 60000
+MAX_SURFACES = 24
 COMPRESSED_MODES = ("2", "4")
 SKIP_PREFIXES = (".godot/", "screenshots/", "docs/", "branding/", "reports/")
 PNG_CHANNELS = {0: 1, 2: 3, 3: 3, 4: 2, 6: 4}
@@ -101,10 +110,55 @@ def measure(root):
     return cur
 
 
+def glb_cost(path):
+    """(triangles, surfaces) a .glb draws, or None when it is not a binary glTF (an LFS pointer)."""
+    with open(path, "rb") as fh:
+        head = fh.read(20)
+        if len(head) < 20 or head[:4] != b"glTF" or head[16:20] != b"JSON":
+            return None
+        doc = json.loads(fh.read(struct.unpack("<I", head[12:16])[0]))
+    acc = doc.get("accessors", [])
+    tris = surfaces = 0
+    for node in doc.get("nodes", []):
+        if "mesh" not in node:
+            continue
+        for prim in doc["meshes"][node["mesh"]]["primitives"]:
+            surfaces += 1
+            mode = prim.get("mode", 4)
+            n = acc[prim["indices"] if "indices" in prim else prim["attributes"]["POSITION"]]["count"]
+            tris += n // 3 if mode == 4 else max(n - 2, 0) if mode in (5, 6) else 0
+    return tris, surfaces
+
+
+def measure_models(root):
+    """({key: count} over budget, number of models read)."""
+    cur, seen = {}, 0
+    for rel in effgate.files_with(root, ".glb", effgate.SKIP_DIRS - {"addons"}):
+        if rel.startswith(SKIP_PREFIXES + ("examples/", "tests/")):
+            continue
+        cost = glb_cost(os.path.join(root, rel))
+        if cost is None:
+            continue
+        seen += 1
+        if cost[0] > MAX_TRIS:
+            cur["tris:" + rel] = cost[0]
+        if cost[1] > MAX_SURFACES:
+            cur["surfaces:" + rel] = cost[1]
+    return cur, seen
+
+
 def main():
     p = effgate.make_parser(__doc__.split("\n")[0], "ci/efficiency/texture-memory.tsv")
     a = p.parse_args()
-    return effgate.run_gate(a, measure(a.dir), "texture-memory", "KiB")
+    custom = a.baseline
+    rc = effgate.run_gate(a, measure(a.dir), "texture-memory", "KiB")
+    models, seen = measure_models(a.dir)
+    a._default = "ci/efficiency/model-budget.tsv"
+    a.baseline = custom + ".models" if custom else None
+    # A repository with no models and no model baseline gets no second file from --init.
+    if seen or os.path.isfile(a.baseline or os.path.join(a.dir, a._default)):
+        rc = max(rc, effgate.run_gate(a, models, "model-budget", "triangles/surfaces"))
+    return rc
 
 
 if __name__ == "__main__":

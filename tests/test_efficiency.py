@@ -658,5 +658,40 @@ class TextureMemory(unittest.TestCase):
         self.assertEqual(run("check-texture-memory.py", d)[0], 0)
 
 
+class ModelBudget(unittest.TestCase):
+    @staticmethod
+    def make(tris, surfaces):
+        import json, struct
+        prim = {"indices": 0, "attributes": {"POSITION": 0}}
+        doc = json.dumps({"accessors": [{"count": tris * 3}], "meshes": [{"primitives": [prim]}],
+                          "nodes": [{"mesh": 0}] * surfaces}).encode()
+        doc += b" " * (-len(doc) % 4)
+        d = project({"addons/x/assets/m.glb": ""})
+        with open(os.path.join(d, "addons/x/assets/m.glb"), "wb") as fh:
+            fh.write(b"glTF" + struct.pack("<II", 2, 20 + len(doc)) + struct.pack("<I", len(doc)) + b"JSON" + doc)
+        return d
+
+    def test_within_budget_passes(self):
+        rc, out = run("check-texture-memory.py", self.make(1000, 24))
+        self.assertEqual(rc, 0, out)
+
+    def test_too_many_surfaces_and_triangles_fail(self):
+        rc, out = run("check-texture-memory.py", self.make(1000, 25))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("surfaces:addons/x/assets/m.glb", out)
+        self.assertNotIn("tris:", out)
+        rc, out = run("check-texture-memory.py", self.make(61000, 1))  # 61000 triangles on one node
+        self.assertEqual(rc, 1, out)
+        self.assertIn("tris:addons/x/assets/m.glb", out)
+
+    def test_baseline_holds_then_refuses_growth(self):
+        d = self.make(1000, 30)
+        self.assertEqual(run("check-texture-memory.py", "--init", d)[0], 0)
+        self.assertEqual(run("check-texture-memory.py", d)[0], 0)
+        grown = self.make(1000, 31)
+        os.replace(os.path.join(grown, "addons/x/assets/m.glb"), os.path.join(d, "addons/x/assets/m.glb"))
+        self.assertEqual(run("check-texture-memory.py", d)[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
