@@ -657,6 +657,33 @@ class TextureMemory(unittest.TestCase):
         self.assertEqual(run("check-texture-memory.py", "--init", d)[0], 0)
         self.assertEqual(run("check-texture-memory.py", d)[0], 0)
 
+    def test_untracked_fetched_texture_is_seen(self):
+        # A git-ignored fetched 1024 px texture with a lossless .import: git ls-files never lists it.
+        d = self.make(2)
+        with open(os.path.join(d, "source.lock.json"), "w") as fh:
+            fh.write("{}")
+        with open(os.path.join(d, "project.godot"), "w") as fh:
+            fh.write('[importer_defaults]\n\ntexture={\n"compress/mode": 2,\n"mipmaps/generate": true\n}\n')
+        subprocess.run(["git", "init", "-q", d], check=True)
+        subprocess.run(["git", "-C", d, "add", "-A"], check=True)
+        with open(os.path.join(d, "assets/f.png"), "wb") as fh:
+            fh.write(self.png_header(1024, 1024, 2))
+        with open(os.path.join(d, "assets/f.png.import"), "w") as fh:
+            fh.write('[remap]\nimporter="texture"\n[params]\ncompress/mode=0\n')
+        rc, out = run("check-texture-memory.py", d)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("assets/f.png 3072", out)
+
+    def test_fetching_project_needs_compressed_importer_defaults(self):
+        base = '[importer_defaults]\n\ntexture={\n"detect_3d/compress_to": 0%s\n}\n'
+        d = project({"source.lock.json": "{}", "project.godot": base % ""})
+        rc, out = run("check-texture-memory.py", d)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("importer_defaults", out)
+        with open(os.path.join(d, "project.godot"), "w") as fh:
+            fh.write(base % ',\n"compress/mode": 2,\n"mipmaps/generate": true')
+        self.assertEqual(run("check-texture-memory.py", d)[0], 0)
+
 
 class ModelBudget(unittest.TestCase):
     @staticmethod

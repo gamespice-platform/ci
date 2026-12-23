@@ -13,6 +13,12 @@ kept 75 model textures lossless, 43 of them 2048 px, ~700 MB of a 64-player clie
 Keys are texture paths, values their resident KiB (mipmaps included). A large UI image that has
 to stay lossless goes in the baseline (ci/efficiency/texture-memory.tsv).
 
+Fetched files (2026-12-23: zz-modern-weapons shipped 1,194 of 1,213 MB uncompressed and passed). A repository
+with a source.lock.json downloads git-ignored content and Godot writes its .import with the importer defaults,
+so there (1) project.godot [importer_defaults] texture must set compress/mode 2 or 4 and mipmaps/generate true,
+checked without the files and never baselined, and (2) every .import on disk that git does not track is
+read too, from FETCHED_MIN_SIDE up (a stale lossless .import survives a defaults change).
+
 Models (tracked .glb): at most MAX_TRIS triangles and MAX_SURFACES surfaces (primitives summed over
 the mesh nodes, one draw call each). Set 2026-12-23 from the Fatal Contact and Zombie Zone spread:
 triangles p90 52k and max 59.5k (fc-weapons guns), surfaces p50 1 to 5, with grenades and sights of
@@ -26,6 +32,7 @@ import sys
 import effgate
 
 MIN_SIDE = 2048
+FETCHED_MIN_SIDE = 512
 MAX_TRIS = 60000
 MAX_SURFACES = 24
 COMPRESSED_MODES = ("2", "4")
@@ -88,9 +95,40 @@ def import_params(path):
     return out
 
 
+def untracked_imports(root, tracked):
+    """.import files on disk that git does not track (fetched content). Linked directories are not followed."""
+    skip = effgate.SKIP_DIRS - {"addons"}
+    for d, dirs, files in os.walk(root):
+        dirs[:] = [x for x in dirs if x not in skip and not x.startswith(".")]
+        for f in files:
+            rel = os.path.relpath(os.path.join(d, f), root)
+            if f.endswith(".import") and rel not in tracked:
+                yield rel
+
+
+def defaults_problem(root):
+    """Why a fetching repository's texture importer defaults would ship uncompressed textures, or None."""
+    project = os.path.join(root, "project.godot")
+    if not (os.path.isfile(os.path.join(root, "source.lock.json")) and os.path.isfile(project)):
+        return None
+    with open(project, encoding="utf-8", errors="replace") as fh:
+        section = fh.read().partition("[importer_defaults]")[2]
+    block = section.partition("texture={")[2].partition("}")[0]
+    d = {k.strip(' "'): v.strip(" ,") for k, _, v in (ln.partition(":") for ln in block.splitlines()) if v}
+    if d.get("compress/mode") in COMPRESSED_MODES and d.get("mipmaps/generate") == "true":
+        return None
+    return ("project.godot [importer_defaults] texture needs \"compress/mode\": 2 (or 4) and "
+            "\"mipmaps/generate\": true, or fetched textures ship uncompressed")
+
+
 def measure(root):
     cur = {}
-    for imp in effgate.files_with(root, ".import", effgate.SKIP_DIRS - {"addons"}):
+    tracked = set(effgate.files_with(root, ".import", effgate.SKIP_DIRS - {"addons"}))
+    found = [(imp, MIN_SIDE) for imp in sorted(tracked)]
+    if os.path.isfile(os.path.join(root, "source.lock.json")):
+        found += [(imp, FETCHED_MIN_SIDE) for imp in untracked_imports(root, tracked)
+                  if not imp.startswith(("tests/", "examples/"))]
+    for imp, min_side in found:
         if imp.startswith(SKIP_PREFIXES):
             continue
         p = import_params(os.path.join(root, imp))
@@ -101,7 +139,7 @@ def measure(root):
             size = image_size(os.path.join(root, src))
         except OSError:
             size = None
-        if not size or max(size[0], size[1]) < MIN_SIDE:
+        if not size or max(size[0], size[1]) < min_side:
             continue
         kib = size[0] * size[1] * max(size[2], 1) / 1024.0
         if p.get("mipmaps/generate") == "true":
@@ -152,6 +190,10 @@ def main():
     a = p.parse_args()
     custom = a.baseline
     rc = effgate.run_gate(a, measure(a.dir), "texture-memory", "KiB")
+    problem = defaults_problem(a.dir)
+    if problem:
+        print("FAIL texture-memory: " + problem, file=sys.stderr)
+        rc = 1
     models, seen = measure_models(a.dir)
     a._default = "ci/efficiency/model-budget.tsv"
     a.baseline = custom + ".models" if custom else None
