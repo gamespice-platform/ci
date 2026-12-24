@@ -190,6 +190,29 @@ class OwnerHook(unittest.TestCase):
         self.assertEqual(code, 1, err)
         self.assertIn("hot.gd::tick::alloc", err)
 
+    def test_gd_native_new_tick_code_refused(self):
+        """New GDScript in tick code is refused; so is raising or deleting the baseline that would hide it."""
+        self.hot_tick("")
+        self.assertEqual(subprocess.run(["python3", os.path.join(SCRIPTS, "check-gd-perf.py"), "--init-native", "."],
+                                        cwd=self.repo, capture_output=True).returncode, 0)
+        main = self.push_ok(self.commit("opts in"), self.base)
+        self.hot_tick("\tn += 1\n")
+        code, err = self.push(self.commit("more script in the tick"), main)
+        self.assertEqual(code, 1, err)
+        self.assertIn("hot.gd::tick::hot_gdscript", err)
+        with open(os.path.join(self.repo, "ci/efficiency/gd-hot-native.tsv"), "r+") as fh:
+            text = fh.read().replace("hot_gdscript\t1", "hot_gdscript\t2")
+            fh.seek(0)
+            fh.write(text)
+        code, err = self.push(self.commit("raises the baseline"), main)
+        self.assertEqual(code, 1, err)
+        self.assertIn("baseline raised or added: gd-native", err)
+        os.remove(os.path.join(self.repo, "ci/efficiency/gd-hot-native.tsv"))
+        self.git("add", "-A")
+        code, err = self.push(self.commit("drops the baseline"), main)
+        self.assertEqual(code, 1, err)
+        self.assertIn("gd-hot-native.tsv deleted", err)
+
     def test_gd_perf_baselined_debt_passes(self):
         """gd-perf debt the baseline lists is not refused; only new or worse is."""
         self.hot_tick("\tvar d: Dictionary[int, int] = {}\n")

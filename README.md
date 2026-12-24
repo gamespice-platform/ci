@@ -167,6 +167,8 @@ With `--pack`, `--host-lock <shell addons.lock>` (or `HOST_LOCK=`) judges the ga
 
 `check-gd-perf.py` reads only tracked files, so a game's linked addons are invisible to its own hot list. An `addons: linked` line in the game's `ci/efficiency/gd-perf-hot.txt` lints every linked addon repository that has its own hot list, with that repository's hot list and baseline: a hit the addon already baselines passes, a new one fails the game too. `--update` and `--init` never write into an addon; shrink its baseline in its own repository. A glob under `addons/` in the game's hot list (`addons/x/x_tick.gd`) hot-lists addon code the game calls per tick; those keys ratchet in the game's `ci/efficiency/gd-perf-addons.tsv` (`--init` writes it when missing). `--no-addons` skips both, `--addons` forces the first.
 
+The hot path is Rust. A repository with `ci/efficiency/gd-hot-native.tsv` (written once by `check-gd-perf.py --init-native`) also fails NEW GDScript in tick/frame code: a new function, or more code lines in an existing one, among every non-cold function of the hot-listed files and the functions reachable by name (same file) from `_process`, `_physics_process` or a `tick`/`step`/`simulate` name elsewhere; HUD scripts, `examples/`, `tests/` and `tools/` are out. A function passes with `# native-twin: GSSimClass.method` or `# hot-script: <reason>` above it. `--update` only shrinks the file.
+
 `resolve-deps.sh` wants a token only when it actually clones.
 
 | Script | What it does |

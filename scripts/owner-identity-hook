@@ -99,7 +99,8 @@ debt_match() {
 import os, re, sys
 tmp, was, now = sys.argv[1:4]
 BASE = {"size.tsv": "size", "frame-hazards.tsv": "frame-hazards", "duplication.tsv": "duplication",
-        "cross-duplication.tsv": "duplication (cross-game)", "gd-perf.tsv": "gd-perf"}
+        "cross-duplication.tsv": "duplication (cross-game)", "gd-perf.tsv": "gd-perf",
+        "gd-hot-native.tsv": "gd-native"}
 FAIL = re.compile(r"^FAIL (.+?): (\S+) (\d+) ")
 
 
@@ -214,6 +215,9 @@ check_gates() {   # $1 = sha being pushed, $2 = the remote's sha (zeros or unkno
     if [ -n "$old_ok" ]; then   # a raised or added baseline entry would hide a new failure from the gates above
         raised=$(debt_match "$tmp" baselines baselines | sed -n 's/^F /baseline raised or added: /p')
         [ -n "$raised" ] && out="$out$raised
+"
+        n=ci/efficiency/gd-hot-native.tsv   # deleting it would switch the hot-path gate off
+        [ -f "$tmp/old/$n" ] && [ ! -f "$tmp/new/$n" ] && out="$out$n deleted
 "
     fi
     rm -rf "$tmp"

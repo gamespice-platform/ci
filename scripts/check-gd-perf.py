@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GDScript performance practices in the scripts a repository marks as hot.
 
-    scripts/check-gd-perf.py [--update|--init] [--baseline F] [--hot F] [--by-file] [--top N] <project-dir>
+    scripts/check-gd-perf.py [--update|--init|--init-native] [--baseline F] [--hot F] [--by-file] [--top N] <project-dir>
 
 The hot set is ci/efficiency/gd-perf-hot.txt: one fnmatch glob per line over the tracked
 paths (`game/fc_bots*.gd`, `addons/gs_bot/*.gd`), `#` comments. A `cold: REGEX` line names
@@ -44,6 +44,10 @@ A justified exception is a trailing `# perf-lint: allow <kind> <reason>` on the 
 kind when <kind> is `all`). Everything else is the ratchet in ci/efficiency/gd-perf.tsv: a
 new key or a higher count fails, --update only lowers. It is a text scan without types, so
 it is a guard for new code, not a proof.
+
+The hot path is Rust: a repository with ci/efficiency/gd-hot-native.tsv (--init-native writes
+it) also fails new GDScript in tick/frame code; scripts/gd_hot_native.py says what that is and
+which marker comments exempt a function.
 """
 import argparse
 import fnmatch
@@ -51,6 +55,7 @@ import os
 import re
 import sys
 import effgate
+import gd_hot_native
 
 DEFAULT_COLD = (r"^(_init|_ready|_enter_tree|_exit_tree|_notification|_to_string|_get_property_list"
                 r"|_validate_property|_on_.*|on_.*|setup.*|_setup.*|build.*|_build.*|configure.*|_configure.*"
@@ -317,7 +322,7 @@ def linked_repos(root):
     return out
 
 
-def gate(a, cur, label, baseline, writable=True):
+def gate(a, cur, label, baseline, writable=True, unit="sites"):
     """effgate.run_gate on one section with its own baseline file."""
     b = argparse.Namespace(**vars(a))
     b.baseline = baseline
@@ -326,7 +331,21 @@ def gate(a, cur, label, baseline, writable=True):
     if b.init and os.path.exists(baseline):
         print("%s: kept %s (exists; --update shrinks it)" % (label, baseline))
         return 0
-    return effgate.run_gate(b, cur, label, "sites")
+    return effgate.run_gate(b, cur, label, unit)
+
+
+def native_gate(a, globs, cold):
+    """The gd_hot_native ratchet; a repository opts in by having its baseline file (--init-native)."""
+    path = os.path.join(a.dir, gd_hot_native.BASELINE)
+    if not a.init_native and not os.path.isfile(path):
+        return 0
+    b = argparse.Namespace(**vars(a))
+    b.init = a.init_native
+    cur = gd_hot_native.measure(a.dir, globs, cold, signature)
+    rc = gate(b, cur, gd_hot_native.LABEL, path, unit="lines")
+    if rc and not (b.init or b.update):
+        print(gd_hot_native.HINT, file=sys.stderr)
+    return rc
 
 
 def by_file(cur):
@@ -345,6 +364,8 @@ def main():
     p = effgate.make_parser(__doc__.split("\n")[0], "ci/efficiency/gd-perf.tsv")
     p.add_argument("--hot", default=None, help="hot list (default: <dir>/ci/efficiency/gd-perf-hot.txt)")
     p.add_argument("--by-file", action="store_true", help="print totals per file and kind, then gate")
+    p.add_argument("--init-native", action="store_true",
+                   help="write a first %s (opts in to the hot-path-is-Rust ratchet)" % gd_hot_native.BASELINE)
     g = p.add_mutually_exclusive_group()
     g.add_argument("--addons", dest="linked", action="store_const", const=True, default=None,
                    help="lint the linked addon repositories with their own hot lists (as `addons: linked`)")
@@ -353,10 +374,11 @@ def main():
     a = p.parse_args()
     hot = a.hot or os.path.join(a.dir, HOT_FILE)
     opts = {}
-    globs = read_hot(hot, opts)[0]
+    globs, cold = read_hot(hot, opts)
     linked = a.linked if a.linked is not None else opts.get("addons", "") == "linked"
     cur = measure(a.dir, hot)
     rc = gate(a, cur, "gd-perf", a.baseline or os.path.join(a.dir, a._default))
+    rc |= native_gate(a, globs, cold)
     under = [x for x in globs if x.startswith("addons/")]
     if under and a.linked is not False:
         files = [f for f in linked_files(a.dir) if any(fnmatch.fnmatch(f, x) for x in under)]

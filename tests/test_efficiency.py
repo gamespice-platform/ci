@@ -614,6 +614,74 @@ class GdPerf(unittest.TestCase):
         self.assertIn("FAIL gd-perf addons/: addons/gs_x/hot_x.gd::more::string_build", out)
 
 
+HOT_GD = """func _physics_process(delta: float) -> void:
+\t_move(delta)
+
+func _move(d: float) -> void:
+\tposition.x += d
+
+func open_menu() -> void:
+\tvisible = true
+"""
+
+
+class GdHotNative(unittest.TestCase):
+    def append(self, d, rel, text):
+        with open(os.path.join(d, rel), "a") as fh:
+            fh.write(text)
+
+    def opted_in(self, files):
+        d = project(files)
+        code, out = run("check-gd-perf.py", "--init-native", d)
+        self.assertEqual(code, 0, out)
+        return d
+
+    def test_opt_in(self):
+        d = project({"a.gd": HOT_GD})
+        self.assertEqual(run("check-gd-perf.py", d)[0], 0)
+        self.assertFalse(os.path.exists(os.path.join(d, "ci/efficiency/gd-hot-native.tsv")))
+
+    def test_new_and_grown_tick_code_fails(self):
+        d = self.opted_in({"a.gd": HOT_GD})
+        self.assertEqual(run("check-gd-perf.py", d)[0], 0)  # existing code is baselined
+        self.append(d, "a.gd", "\nfunc settings() -> void:\n\tvisible = false\n")
+        self.assertEqual(run("check-gd-perf.py", d)[0], 0)  # not reachable from a tick
+        self.append(d, "a.gd", "\nfunc aim_tick() -> void:\n\trotation.y = 1.0\n")
+        code, out = run("check-gd-perf.py", d)
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL gd-native: a.gd::aim_tick::hot_gdscript 1 lines (baseline none)", out)
+        self.assertNotIn("_move", out)
+        self.assertNotEqual(run("check-gd-perf.py", "--update", d)[0], 0)  # never added by --update
+        d = self.opted_in({"a.gd": HOT_GD})
+        with open(os.path.join(d, "a.gd"), "w") as fh:
+            fh.write(HOT_GD.replace("position.x += d", "position.x += d\n\tposition.y += d"))
+        self.assertIn("a.gd::_move::hot_gdscript 2 lines (baseline 1)", run("check-gd-perf.py", d)[1])
+
+    def test_markers(self):
+        d = self.opted_in({"a.gd": HOT_GD})
+        body = "func %s_tick() -> void:\n\tpass\n\trotation.y = 1.0\n"
+        self.append(d, "a.gd", "\n# native-twin: GSSimAim.step\n" + body % "a")
+        self.append(d, "a.gd", "\n## Aim.\n# hot-script: one-off round end\n@warning_ignore(\"x\")\n" + body % "b")
+        self.assertEqual(run("check-gd-perf.py", d)[0], 0)
+        self.append(d, "a.gd", "\n# hot-script:\n" + body % "c")  # no reason
+        code, out = run("check-gd-perf.py", d)
+        self.assertEqual(code, 1)
+        self.assertIn("c_tick", out)
+
+    def test_hot_list_hud_and_tools(self):
+        d = self.opted_in({"hot_a.gd": "", "ci/efficiency/gd-perf-hot.txt": "hot*.gd\n"})
+        for rel in ("hot_a.gd", "hot_hud.gd", "tools/hot_t.gd"):
+            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+            self.append(d, rel, "func _on_hit() -> void:\n\tvisible = true\n\nfunc fire() -> void:\n\tvisible = true\n")
+        out = run("check-gd-perf.py", d)[1]
+        self.assertIn("gd-native: hot_a.gd::fire::hot_gdscript", out)  # hot file: every non-cold function
+        for skipped in ("_on_hit", "hot_hud", "tools/"):
+            self.assertNotIn("gd-native: " + skipped, out)
+        self.assertNotIn("hot_a.gd::_on_hit::hot_gdscript", out)
+        self.assertNotIn("hot_hud.gd::fire::hot_gdscript", out)
+        self.assertNotIn("tools/hot_t.gd::fire::hot_gdscript", out)
+
+
 class TextureMemory(unittest.TestCase):
     @staticmethod
     def png_header(w, h, color_type):
