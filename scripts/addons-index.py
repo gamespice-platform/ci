@@ -4,8 +4,9 @@ classes it gives a game to extend, so an agent checks it before writing code int
 
     scripts/addons-index.py [--root DIR] [--out FILE]   (defaults: ~/godot, <root>/ADDONS.md)
 
-An addon is a gs-* checkout in DIR (symlinked aliases skipped) with addons/<x>/plugin.cfg.
-Per addon: the plugin.cfg description, the API level (<x>_api.gd LEVEL, the floor a game
+An addon is a gs-* checkout in DIR (symlinked aliases and git worktrees skipped) with
+addons/<x>/plugin.cfg, or for a library with no editor plugin, addons/<x>/<x>_api.gd.
+Per addon: the plugin.cfg description (else the README's first paragraph line), the API level (<x>_api.gd LEVEL, the floor a game
 puts in requires.floor.json) and every class_name under addons/ with its first ## doc line.
 """
 import argparse
@@ -27,17 +28,32 @@ def first_doc(text, at):
     return ""
 
 
+def readme_line(d):
+    """The first line of prose in the repo's README, for an addon with no plugin.cfg."""
+    try:
+        with open(os.path.join(d, "README.md"), encoding="utf-8", errors="replace") as fh:
+            for ln in fh:
+                s = ln.strip()
+                if s and s[0] not in "#![<|>-`":
+                    return s
+    except OSError:
+        pass
+    return ""
+
+
 def addon(root, name):
     d = os.path.join(root, name)
     r = subprocess.run(["git", "-C", d, "ls-files", "--", "addons/"], capture_output=True, text=True)
     files = [f for f in r.stdout.split("\n") if f]
     cfgs = [f for f in files if f.endswith("/plugin.cfg") and f.count("/") == 2]
-    if not cfgs:
+    apis = [f for f in files if f.count("/") == 2 and f.endswith("/%s_api.gd" % f.split("/")[1])]
+    if not cfgs and not apis:
         return None
     desc, level, classes = "", "", []
     for c in cfgs:
         m = DESC.search(open(os.path.join(d, c), encoding="utf-8", errors="replace").read())
         desc = desc or (m.group(1).replace('\\"', '"') if m else "")
+    desc = desc or ("" if cfgs else readme_line(d))
     for f in files:
         if not f.endswith(".gd") or "/tests/" in f:
             continue
@@ -48,7 +64,7 @@ def addon(root, name):
         m = CLASS.search(t)
         if m:
             classes.append((m.group(1), f, first_doc(t, m.start())))
-    return {"name": name, "dir": cfgs[0].split("/")[1], "desc": desc, "level": level, "classes": sorted(classes)}
+    return {"name": name, "dir": (cfgs or apis)[0].split("/")[1], "desc": desc, "level": level, "classes": sorted(classes)}
 
 
 def main():
@@ -59,7 +75,9 @@ def main():
     out = a.out or os.path.join(a.root, "ADDONS.md")
     rows = []
     for n in sorted(os.listdir(a.root)):
-        if n.startswith("gs-") and not os.path.islink(os.path.join(a.root, n)):
+        d = os.path.join(a.root, n)
+        # A worktree's .git is a file: it is a branch of an addon already listed.
+        if n.startswith("gs-") and not os.path.islink(d) and not os.path.isfile(os.path.join(d, ".git")):
             x = addon(a.root, n)
             if x:
                 rows.append(x)
