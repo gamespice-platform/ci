@@ -116,6 +116,8 @@ if [ -n "$CLOUD" ]; then
         "$HERE/check-pack-publish.sh" "$z" --gs-cloud "$CLOUD" || prc=$?
         if [ "$prc" = 1 ]; then
             echo "::error::publisher gate failed: the publisher would refuse this pack after the tag"; rc=1
+        elif [ "$prc" = 3 ]; then
+            echo "::error::publisher gate failed: the publisher does not compile (parse error above)"; rc=1
         elif [ "$prc" != 0 ]; then
             if [ "$COMPAT" = strict ]; then
                 echo "::error::publisher gate could not judge the pack: release.yml would refuse it"; rc=1

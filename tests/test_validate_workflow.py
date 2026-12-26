@@ -63,6 +63,11 @@ class PackGatesFollowRelease(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertNotIn("gates ", out)
 
+    def test_publisher_gets_the_projects_gs_core(self):
+        text = open(os.path.join(os.path.dirname(__file__), "..", ".github", "workflows", "validate.yml")).read()
+        step = text.split("The pack release would build passes its gates", 1)[1].split("run: |", 1)[0]
+        self.assertIn("GS_CORE: ${{ github.workspace }}/project/addons/gs_core", step)
+
     def test_pack_input_keeps_the_explicit_inputs(self):
         rc, out = self.run_step("true", None)
         self.assertEqual(rc, 0, out)

@@ -21,6 +21,10 @@ fi
 out="$(cd "$dir" && timeout 120 "$GODOT" --headless --path . --script "$tool" -- . "$@" 2>&1 < /dev/null)"
 rc=$?
 printf '%s\n' "$out" | grep -v '^Godot Engine'
+# A schema provider that does not compile is skipped and the check still passes: say so on the run.
+if grep -q 'SCRIPT ERROR: Parse Error' <<<"$out"; then
+    printf '::warning::profile check: scripts did not compile, their schemas were not checked (an addon is missing?)\n'
+fi
 if [ "$rc" -ne 0 ] || ! grep -q '^PROFILE_CHECK ' <<<"$out"; then
     printf 'FAIL profile check (exit %s)\n' "$rc" >&2
     exit 1

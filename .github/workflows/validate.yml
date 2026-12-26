@@ -334,6 +334,8 @@ jobs:
                   COMPAT: ${{ inputs.server-compat }}
                   PACK_BOOT: ${{ inputs.pack-boot }}
                   PACK: ${{ inputs.pack }}
+                  # gs-cloud tracks no addons/gs_core: without this the publisher does not compile (GSPaths).
+                  GS_CORE: ${{ github.workspace }}/project/addons/gs_core
               run: |
                   args=(--no-import --compat advisory)
                   [ "$COMPAT" = "false" ] && args=(--no-import --compat off)

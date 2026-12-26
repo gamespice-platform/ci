@@ -64,6 +64,13 @@ class PublishGsCore(unittest.TestCase):
         rc, out = self.run_gate(self.pack())
         self.assertEqual(rc, 2, out)
 
+    def test_a_publisher_that_does_not_compile_is_its_own_failure(self):
+        p = os.path.join(self.cloud, "tools", "publish_pack.sh")
+        open(p, "w").write("#!/usr/bin/env bash\necho 'SCRIPT ERROR: Parse Error: Identifier \"GSPaths\" not declared'; exit 1\n")
+        rc, out = self.run_gate(self.pack(), self.core)
+        self.assertEqual(rc, 3, out)
+        self.assertIn("does not compile", out)
+
     def test_the_link_is_removed_afterwards(self):
         self.run_gate(self.pack(), self.core)
         self.assertFalse(os.path.lexists(os.path.join(self.cloud, "addons", "gs_core")))

@@ -14,7 +14,8 @@
 # nothing sent, no token), on every pack, whatever server-compat said.
 #
 # Exit 0 the publisher accepts the pack, 1 it refuses it (a CODE_INVALID refusal in the log), 2 could
-# not judge (no publisher, the build died for another reason: the tail of the log says why).
+# not judge (no publisher, the build died for another reason: the tail of the log says why), 3 the publisher
+# itself does not compile (a CI setup or gs-cloud defect, so it fails even where "not judged" only warns).
 #
 # Environment: GODOT (the runtime publish_pack.sh runs); GS_CORE (the caller's addons/gs_core, linked into the
 # gs-cloud checkout when that has none: see scripts/lib-gs-core.sh; the pack's own addons/gs_core otherwise).
@@ -41,6 +42,11 @@ if [ "$rc" = 0 ]; then
     exit 0
 fi
 tail -15 "$W/dry.log" >&2
+if grep -q 'SCRIPT ERROR: Parse Error' "$W/dry.log"; then
+    grep -m3 'SCRIPT ERROR: Parse Error' "$W/dry.log" >&2
+    echo "  FAIL  the publisher does not compile (above): the pack was not judged" >&2
+    exit 3
+fi
 # A refusal of the pack itself is CODE_INVALID (groups.json, sides.json, a path that is not a pack path).
 if grep -qE 'CODE_INVALID|matches nothing|is not a pack path|[Rr]efus' "$W/dry.log"; then
     echo "  FAIL  the publisher refuses $(basename "$PACK") (above): the publish after the tag would fail" >&2
