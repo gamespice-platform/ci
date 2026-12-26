@@ -60,6 +60,24 @@ class Gates(unittest.TestCase):
         self.assertIn("publisher-stub --dry-run", out)
         self.assertIn("publisher gate failed", out)
 
+    def test_publisher_gets_the_projects_gs_core_when_the_caller_passes_none(self):
+        # 2026-12: callers on an older validate.yml set no GS_CORE, and the publisher did not compile.
+        self.stub_compat(0); self.stub_boot(0)
+        cloud = self.stub_publisher(0)
+        p = os.path.join(cloud, "tools", "publish_pack.sh")
+        with open(p, "w") as f:
+            f.write('#!/usr/bin/env bash\n[ -f "$(dirname "$0")/../addons/gs_core/marker" ] || '
+                    '{ echo "SCRIPT ERROR: Parse Error: GSPaths not declared"; exit 1; }\n')
+        g = self.game('{"origin": "https://example.org"}')
+        core = os.path.join(g, "addons", "gs_core")
+        os.makedirs(core)
+        open(os.path.join(core, "marker"), "w").close()
+        env = {k: v for k, v in os.environ.items() if k != "GS_CORE"}
+        r = subprocess.run([os.path.join(self.scripts, "pack-gates.sh"), g, "--no-import", "--compat", "advisory",
+                            "--gs-cloud", cloud], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("publisher gate", r.stdout + r.stderr)
+
     def test_publisher_not_judged_warns_advisory_errors_strict(self):
         self.stub_compat(0); self.stub_boot(0)
         cloud = self.stub_publisher(1, "godot: not found")

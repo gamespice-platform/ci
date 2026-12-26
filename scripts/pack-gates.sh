@@ -39,6 +39,8 @@ PROJECT="${1:-}"
 [ -n "$PROJECT" ] && [ -d "$PROJECT" ] || { echo "usage: $0 <project-dir> [options]" >&2; exit 2; }
 shift
 PROJECT="$(cd "$PROJECT" && pwd)"
+# A caller on an older validate.yml passes no GS_CORE: the publisher takes the project's own.
+[ -n "${GS_CORE:-}" ] || export GS_CORE="$PROJECT/addons/gs_core"
 
 COMPAT=strict DENY="" EXCLUDE="" OWNED=0 HOST_LOCK_IN="" IMPORT=1 FROM_YML=0 CLOUD="" SIBLINGS="" BOOT=1
 while [ $# -gt 0 ]; do
