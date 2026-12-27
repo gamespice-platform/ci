@@ -31,6 +31,8 @@
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=lib-natives.sh
+. "$SELF_DIR/lib-natives.sh"
 usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [ $# -ge 2 ] || usage
 PROJECT=$1 VERSION=$2; shift 2
@@ -51,7 +53,6 @@ done
 PROJECT=$(cd "$PROJECT" && pwd) || exit 2
 mkdir -p "$OUT" && OUT=$(cd "$OUT" && pwd) || exit 2
 NAME=${NAME:-$(basename "$PROJECT")}
-BASE="${GS_NATIVES_BASE:-https://github.com/gamespice-platform}"
 TIMEOUT_EXPORT="${GS_NATIVE_EXPORT_TIMEOUT:-3600}"
 BOOT_FRAMES="${GS_NATIVE_BOOT_FRAMES:-30}"
 MAX_ASSET="${GS_NATIVE_MAX_ASSET_BYTES:-2000000000}"
@@ -105,34 +106,6 @@ preset_name() {
         name != "" && plat == want && !found { print name; found=1 }' "$PROJECT/export_presets.cfg"
 }
 
-# "<repo> <tag> <addon> <libdir>" per pin, as gs-bootstrap's natives_for reads .gitignore.
-pins() {
-    [ -f "$PROJECT/.gitignore" ] || return 0
-    awk '/^# bootstrap-natives: /{r=$3; t=$4; l=($5=="" ? "bin" : $5); next}
-         r!="" && /^# bootstrap-/{next}
-         r!="" && /^\/addons\//{a=$0; sub("^\\/addons\\/","",a); sub("\\/$","",a); print r, t, a, l}
-         {r=""}' "$PROJECT/.gitignore"
-}
-
-fetch_natives() {   # <platform-key e.g. linux-x86_64>
-    local plat=$1 repo tag addon libdir url sums want file got
-    while read -r repo tag addon libdir; do
-        [ -n "$repo" ] || continue
-        url="$BASE/${repo#gs-}/releases/download/$tag"
-        sums=$(curl -fsSL --retry 3 --retry-delay 5 "$url/SHA256SUMS.natives") \
-            || { printf 'FAIL no %s %s release at %s\n' "$repo" "$tag" "$url" >&2; return 1; }
-        read -r want file <<< "$(awk -v p="-$plat.zip" 'substr($2, length($2)-length(p)+1)==p {print $1, $2; exit}' <<< "$sums")"
-        [ -n "$file" ] || { printf 'FAIL %s %s has no %s library\n' "$repo" "$tag" "$plat" >&2; return 1; }
-        curl -fsSL --retry 3 --retry-delay 5 -o "$WORK/$file" "$url/$file" \
-            || { printf 'FAIL could not download %s/%s\n' "$url" "$file" >&2; return 1; }
-        got=$(sha256sum "$WORK/$file" | cut -d' ' -f1)
-        [ "$got" = "$want" ] || { printf 'FAIL %s checksum mismatch (%s, release says %s)\n' "$file" "$got" "$want" >&2; return 1; }
-        python3 -m zipfile -e "$WORK/$file" "$PROJECT" || { printf 'FAIL could not unpack %s\n' "$file" >&2; return 1; }
-        rm -f "${WORK:?}/${file:?}"
-        printf 'natives: %s %s (%s) unpacked into addons/%s (%s)\n' "$repo" "$tag" "$plat" "$addon" "$libdir" >&2
-    done <<< "$(pins)"
-}
-
 # "<extension>\t<library file>" per .gdextension, for the platform's feature keys.
 ext_libs() {   # <os>
     local ext
@@ -165,7 +138,7 @@ rt_libs() {   # <os>
 unpinned_hint() {   # <cfg>
     local addon
     addon=$(basename "$(dirname "$(dirname "$1")")")
-    if pins | awk -v a="$addon" '$3==a {f=1} END {exit !f}'; then return 0; fi
+    if natives_pins "$PROJECT" | awk -v a="$addon" '$3==a {f=1} END {exit !f}'; then return 0; fi
     printf '; addons/%s has no pin, so nothing fetched its library: add "# bootstrap-natives: gs-%s <release tag> native/bin" above its /addons/%s line in .gitignore' \
         "$addon" "${addon#gs_}" "$addon"
 }
@@ -186,7 +159,7 @@ build_platform() {   # <windows|linux>
     rm -rf "${WORK:?}/${plat:?}"; mkdir -p "$stage"
     printf '== %s: preset "%s"\n' "$plat" "$preset" >&2
 
-    fetch_natives "$plat" || return 1
+    fetch_natives "$PROJECT" "$plat" "$WORK" || return 1
     timeout 1800 "$GODOT_BIN" --headless --path "$PROJECT" --import >"$WORK/import.log" 2>&1 \
         || printf 'note: the import pass exited non-zero; exporting anyway (the files are the evidence)\n' >&2
     timeout "$TIMEOUT_EXPORT" "$GODOT_BIN" --headless --path "$PROJECT" --export-release "$preset" "$stage/$exe" >"$log" 2>&1

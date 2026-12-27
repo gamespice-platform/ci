@@ -152,7 +152,7 @@ They take a directory and work the same on a laptop as on a runner.
 ```bash
 scripts/fetch-godot.sh --version               # the pinned version
 scripts/resolve-deps.sh ../gs-cloud --print   # what that project declares
-GODOT=godot scripts/check.sh ../gs-cloud      # import, parse, run the suites
+GODOT=godot scripts/check.sh ../gs-cloud      # import, parse, run the suites (with the natives .gitignore pins)
 scripts/package.sh ../gs-cloud 0.2.0 --out /tmp/out
 scripts/ci-local.sh ../game-x                  # HEAD of a checkout, checked as CI will (fresh addons from main, ci.yml's timeout and suites)
 ```

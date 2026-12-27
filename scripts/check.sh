@@ -13,6 +13,7 @@
 #   GODOT         the runtime to use (default: godot on PATH)
 #   SUITES        the scenes to run, space separated, relative and without .tscn.
 #                 Empty means auto-detect -- see below.
+#   GS_NATIVES_BASE where the pinned native releases are (tests; see lib-natives.sh)
 #   SUITE_TIMEOUT seconds per suite (default 300). A long suite (a bot soak of
 #                 dozens of rounds can take 15-25 minutes on a slower box) needs
 #                 SUITE_TIMEOUT=1800 locally, or `suite-timeout: 1800` in CI.
@@ -40,6 +41,10 @@
 # which repositories are getting half a check so the list can shrink on purpose.
 #
 set -uo pipefail
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=lib-natives.sh
+. "$SELF_DIR/lib-natives.sh"
 
 PROJECT="${1:-.}"
 [ -d "$PROJECT" ] || { printf 'no such directory: %s\n' "$PROJECT" >&2; exit 2; }
@@ -86,6 +91,44 @@ project_scripts() {
 }
 
 NOISE='ObjectDB instances( were)? leaked|resources still in use|Pages in use exist at exit|at: (cleanup|clear|~PagedAllocator)|WARNING: .*Text-based project'
+
+# Suites run with the native libraries the project pins ("# bootstrap-natives:"), as players
+# do: without them a game whose hot path is Rust only fails on every Nil. Before the import,
+# which is what registers a .gdextension. No pin, nothing to do; a pin that cannot be
+# fetched ends the run, never a suite without the library.
+# An addon linked to a tree outside the project (a sibling checkout on a developer's box) is
+# that checkout's business: its library is left as it is, and said so.
+fetch_suite_natives() {
+    local root pins repo tag addon libdir real os arch keep="" work rc
+    pins="$(natives_pins "$PWD")"
+    [ -n "$pins" ] || return 0
+    root="$(pwd -P)"
+    while read -r repo tag addon libdir; do
+        real="$(readlink -f "addons/$addon")"
+        case "$real/" in
+            "$root"/*) ;;
+            *) printf '  %s--%s   addons/%s links outside the project: %s %s not fetched, its own library is used\n' \
+                   "$YLW" "$OFF" "$addon" "$repo" "$tag"
+               keep="$keep $addon" ;;
+        esac
+    done <<< "$pins"
+    case "$(uname -s)" in Darwin) os=macos ;; *) os=linux ;; esac
+    case "$(uname -m)" in aarch64|arm64) arch=arm64 ;; *) arch=x86_64 ;; esac
+    work="$(mktemp -d)" || return 1
+    # The fetcher reads pins from a .gitignore: hand it only the ones to fetch.
+    while read -r repo tag addon libdir; do
+        case " $keep " in *" $addon "*) continue ;; esac
+        printf '# bootstrap-natives: %s %s %s\n/addons/%s\n' "$repo" "$tag" "$libdir" "$addon"
+    done <<< "$pins" > "$work/.gitignore"
+    fetch_natives "$PWD" "$os-$arch" "$work" "$work/.gitignore"
+    rc=$?
+    rm -rf "${work:?}"
+    return "$rc"
+}
+
+if [ "${2:-}" != "--parse" ]; then
+    fetch_suite_natives || { printf '%sFAIL%s the pinned native libraries could not be fetched; no suite was run\n' "$RED" "$OFF"; exit 1; }
+fi
 
 echo "importing"
 # --import registers the class_name globals. Without it every cross-file type
