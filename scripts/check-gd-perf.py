@@ -45,9 +45,9 @@ kind when <kind> is `all`). Everything else is the ratchet in ci/efficiency/gd-p
 new key or a higher count fails, --update only lowers. It is a text scan without types, so
 it is a guard for new code, not a proof.
 
-The hot path is Rust: a repository with ci/efficiency/gd-hot-native.tsv (--init-native writes
-it) also fails new GDScript in tick/frame code; scripts/gd_hot_native.py says what that is and
-which marker comments exempt a function.
+The hot path is Rust: every repository also fails new GDScript in tick/frame code, against
+ci/efficiency/gd-hot-native.tsv and gd-hot-strict.tsv (--init-native writes both once);
+scripts/gd_hot_native.py says what that is and which marker comments qualify.
 """
 import argparse
 import fnmatch
@@ -335,14 +335,15 @@ def gate(a, cur, label, baseline, writable=True, unit="sites"):
 
 
 def native_gate(a, globs, cold):
-    """The gd_hot_native ratchet; a repository opts in by having its baseline file (--init-native)."""
-    path = os.path.join(a.dir, gd_hot_native.BASELINE)
-    if not a.init_native and not os.path.isfile(path):
-        return 0
+    """The gd_hot_native ratchets; on everywhere (a missing baseline allows nothing, --init-native writes both)."""
     b = argparse.Namespace(**vars(a))
     b.init = a.init_native
     cur = gd_hot_native.measure(a.dir, globs, cold, signature)
-    rc = gate(b, cur, gd_hot_native.LABEL, path, unit="lines")
+    strict = gd_hot_native.measure_strict(a.dir, globs, cold, signature, cur)
+    rc = 0
+    for found, label, name in ((cur, gd_hot_native.LABEL, gd_hot_native.BASELINE),
+                               (strict, gd_hot_native.STRICT_LABEL, gd_hot_native.STRICT_BASELINE)):
+        rc |= gate(b, found, label, os.path.join(a.dir, name), unit="lines")
     if rc and not (b.init or b.update):
         print(gd_hot_native.HINT, file=sys.stderr)
     return rc
@@ -365,7 +366,8 @@ def main():
     p.add_argument("--hot", default=None, help="hot list (default: <dir>/ci/efficiency/gd-perf-hot.txt)")
     p.add_argument("--by-file", action="store_true", help="print totals per file and kind, then gate")
     p.add_argument("--init-native", action="store_true",
-                   help="write a first %s (opts in to the hot-path-is-Rust ratchet)" % gd_hot_native.BASELINE)
+                   help="write the first hot-path-is-Rust baselines (%s, %s)"
+                   % (gd_hot_native.BASELINE, gd_hot_native.STRICT_BASELINE))
     g = p.add_mutually_exclusive_group()
     g.add_argument("--addons", dest="linked", action="store_const", const=True, default=None,
                    help="lint the linked addon repositories with their own hot lists (as `addons: linked`)")

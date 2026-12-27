@@ -75,6 +75,23 @@ class OwnerHook(unittest.TestCase):
         self.assertIn("adds failures", err)
         self.assertIn("b.gd::huge", err)
 
+    def test_tick_gdscript_refused_without_opt_in(self):
+        os.remove(os.path.join(self.repo, "ci/efficiency/size.tsv"))
+        base = self.commit("no size baseline")
+        self.write("t.gd", "func _physics_process(d):\n\tposition.x += d\n")
+        code, err = self.push(self.commit("adds tick code"), base)
+        self.assertEqual(code, 1, err)
+        self.assertIn("t.gd::_physics_process", err)
+
+    def test_padded_native_baseline_refused(self):
+        self.write("t.gd", "func _physics_process(d):\n\tposition.x += d\n")
+        self.git("add", "-A")   # the gate lists tracked files
+        subprocess.run(["python3", os.path.join(SCRIPTS, "check-gd-perf.py"), "--init-native", "."], cwd=self.repo,
+                       capture_output=True)
+        code, err = self.push(self.commit("new tick code with its own baseline"), self.base)
+        self.assertEqual(code, 1, err)
+        self.assertIn("baseline raised or added", err)
+
     def test_noop_push_with_debt_passes(self):
         main = self.debt()
         code, err = self.push(main, main)
@@ -176,9 +193,9 @@ class OwnerHook(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("did not run", err)
 
-    def hot_tick(self, body):
+    def hot_tick(self, body, mark="# hot-script: hud test\n"):
         self.write("ci/efficiency/gd-perf-hot.txt", "hot.gd\n")
-        self.write("hot.gd", "func tick(n: int) -> int:\n" + body + "\treturn n\n")
+        self.write("hot.gd", mark + "func tick(n: int) -> int:\n" + body + "\treturn n\n")
         self.git("add", "-A")   # the gate lists tracked files
 
     def test_gd_perf_new_violation_refused(self):
@@ -192,11 +209,12 @@ class OwnerHook(unittest.TestCase):
 
     def test_gd_native_new_tick_code_refused(self):
         """New GDScript in tick code is refused; so is raising or deleting the baseline that would hide it."""
-        self.hot_tick("")
+        self.hot_tick("", "")
+        base = self.commit("tick script already on main")
         self.assertEqual(subprocess.run(["python3", os.path.join(SCRIPTS, "check-gd-perf.py"), "--init-native", "."],
                                         cwd=self.repo, capture_output=True).returncode, 0)
-        main = self.push_ok(self.commit("opts in"), self.base)
-        self.hot_tick("\tn += 1\n")
+        main = self.push_ok(self.commit("records it in a first baseline"), base)
+        self.hot_tick("\tn += 1\n", "")
         code, err = self.push(self.commit("more script in the tick"), main)
         self.assertEqual(code, 1, err)
         self.assertIn("hot.gd::tick::hot_gdscript", err)

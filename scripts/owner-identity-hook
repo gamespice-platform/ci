@@ -55,7 +55,7 @@ check_ident() {   # $1 = GIT_AUTHOR_IDENT | GIT_COMMITTER_IDENT
 
 # The efficiency gates CI runs ("Efficiency gates (baselines only shrink)"), run here on every commit
 # pushed to main, so a function over 80 lines or a file over 800 is refused before it turns CI red.
-# Only in repositories whose pushed commit has ci/efficiency/size.tsv; the .gd files and baselines of
+# Repositories without ci/efficiency/size.tsv get only the gd-perf gate (the hot path is Rust); the .gd files and baselines of
 # that commit are exported (not the working tree), and gs-ci's own scripts check them. check-gd-perf.py
 # scans only what ci/efficiency/gd-perf-hot.txt lists, so it passes in a repository that has not opted in.
 # Versioned in gs-ci (scripts/owner-identity-hook, tests/test_owner_hook.py); install with
@@ -68,7 +68,9 @@ GATE_SCRIPTS=${OWNER_HOOK_GATE_SCRIPTS:-/home/gamedev/godot/gs-ci/scripts}
 GATE_SIBLINGS=${OWNER_HOOK_SIBLINGS:-/home/gamedev/godot}
 
 export_tree() {   # $1 = commit, $2 = empty dir: its .gd files and baselines as a fresh repository
-    git archive "$1" -- '*.gd' ci/efficiency 2>/dev/null | tar -x -C "$2" 2>/dev/null || return 1
+    specs='*.gd'
+    git cat-file -e "$1:ci/efficiency" 2>/dev/null && specs="$specs ci/efficiency"
+    (set -f; git archive "$1" -- $specs 2>/dev/null) | tar -x -C "$2" 2>/dev/null || return 1
     # A repository, so the scripts list files with git ls-files as in CI (their walk skips addons/).
     (cd "$2" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git init -q && git add -A) >/dev/null 2>&1
 }
@@ -100,7 +102,8 @@ import os, re, sys
 tmp, was, now = sys.argv[1:4]
 BASE = {"size.tsv": "size", "frame-hazards.tsv": "frame-hazards", "duplication.tsv": "duplication",
         "cross-duplication.tsv": "duplication (cross-game)", "gd-perf.tsv": "gd-perf",
-        "gd-hot-native.tsv": "gd-native"}
+        "gd-hot-native.tsv": "gd-native", "gd-hot-strict.tsv": "gd-native-strict"}
+NATIVE = ("gd-native", "gd-native-strict")   # a first baseline may only record what the old commit had
 FAIL = re.compile(r"^FAIL (.+?): (\S+) (\d+) ")
 
 
@@ -113,11 +116,12 @@ def fails(path):
     return out
 
 
-def baselines(tree):   # a baseline file the old tree lacks is a first --init (opting in), not a raise
+def baselines(tree, native_first=False):   # a baseline file the old tree lacks is a first --init, not a raise
     out = []
     for f, label in BASE.items():
         p = os.path.join(tmp, tree, "ci", "efficiency", f)
-        if os.path.isfile(p) and os.path.isfile(os.path.join(tmp, "old", "ci", "efficiency", f)):
+        had = os.path.isfile(os.path.join(tmp, "old", "ci", "efficiency", f))
+        if os.path.isfile(p) and (had or (native_first and label in NATIVE)):
             for ln in open(p, encoding="utf-8", errors="replace"):
                 ln = ln.rstrip("\n")
                 k, _, v = ln.rpartition("\t")
@@ -150,8 +154,8 @@ def take(pool, k, n):   # the smallest debt in pool[k] that covers n, removed; N
     return hit
 
 
-if was == "baselines":
-    old, new = baselines("old"), baselines("new")
+if now == "baselines":   # `was`: the old commit's gd-perf FAIL lines
+    old, new = baselines("old") + fails(was), baselines("new", True)
 else:
     old, new = fails(was) + baselines("old"), fails(now)
 pool = {}
@@ -176,7 +180,9 @@ check_gates() {   # $1 = sha being pushed, $2 = the remote's sha (zeros or unkno
     sha=$1; old=${2:-}
     [ "$sha" = "$old" ] && return 0                               # nothing new is pushed
     [ -f "$GATE_SCRIPTS/check-size.py" ] || return 0
-    git cat-file -e "$sha:ci/efficiency/size.tsv" 2>/dev/null || return 0
+    gates="size frame-hazards duplication cross gd-perf"
+    # The hot path is Rust in every repository, opted in to the other gates or not.
+    git cat-file -e "$sha:ci/efficiency/size.tsv" 2>/dev/null || gates=gd-perf
     git cat-file -e "$old^{commit}" 2>/dev/null || old=
     # A push that changes no .gd file and no baseline cannot change a gate's result.
     if [ -n "$old" ] && git diff --quiet "$old" "$sha" -- '*.gd' ci/efficiency 2>/dev/null; then return 0; fi
@@ -193,9 +199,9 @@ check_gates() {   # $1 = sha being pushed, $2 = the remote's sha (zeros or unkno
         git log --format= --name-only --diff-filter=AMR "$sha" --not --remotes -- '*.gd' 2>/dev/null | sort -u > "$tmp/touched"
     fi
     old_ok=
-    [ -n "$old" ] && git cat-file -e "$old:ci/efficiency/size.tsv" 2>/dev/null && export_tree "$old" "$tmp/old" && old_ok=1
+    [ -n "$old" ] && export_tree "$old" "$tmp/old" && old_ok=1
     out=""; known=""; warn=""
-    for g in size frame-hazards duplication cross gd-perf; do
+    for g in $gates; do
         f=$(run_gate "$tmp/new" $g "$tmp/touched"); r=$?
         [ $r = 0 ] && continue
         [ $r = 2 ] && { warn="$warn$f
@@ -213,12 +219,14 @@ check_gates() {   # $1 = sha being pushed, $2 = the remote's sha (zeros or unkno
 "
     done
     if [ -n "$old_ok" ]; then   # a raised or added baseline entry would hide a new failure from the gates above
-        raised=$(debt_match "$tmp" baselines baselines | sed -n 's/^F /baseline raised or added: /p')
+        (run_gate "$tmp/old" gd-perf "$tmp/touched") > "$tmp/oldperf"
+        raised=$(debt_match "$tmp" "$tmp/oldperf" baselines | sed -n 's/^F /baseline raised or added: /p')
         [ -n "$raised" ] && out="$out$raised
 "
-        n=ci/efficiency/gd-hot-native.tsv   # deleting it would switch the hot-path gate off
-        [ -f "$tmp/old/$n" ] && [ ! -f "$tmp/new/$n" ] && out="$out$n deleted
+        for n in ci/efficiency/gd-hot-native.tsv ci/efficiency/gd-hot-strict.tsv; do   # the Rust ratchets stay
+            [ -f "$tmp/old/$n" ] && [ ! -f "$tmp/new/$n" ] && out="$out$n deleted
 "
+        done
     fi
     rm -rf "$tmp"
     [ -n "$warn" ] && { echo "pre-push: warning, a gate did not run (not refusing):" >&2; printf '%s' "$warn" | sed '/^$/d; s/^/  /' | head -10 >&2; }

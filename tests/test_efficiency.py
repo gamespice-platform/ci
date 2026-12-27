@@ -532,7 +532,8 @@ func _process(delta: float) -> void:
 class GdPerf(unittest.TestCase):
     def test_opt_in(self):
         d = project({"hot_a.gd": GDP})
-        self.assertEqual(run("check-gd-perf.py", d)[0], 0)  # no hot list: nothing scanned
+        out = run("check-gd-perf.py", d)[1]
+        self.assertNotIn("FAIL gd-perf:", out)  # no hot list: no practices scanned
 
     def test_kinds(self):
         d = project({"hot_a.gd": GDP, "cold_b.gd": GDP, "ci/efficiency/gd-perf-hot.txt": GDP_HOT})
@@ -545,7 +546,7 @@ class GdPerf(unittest.TestCase):
                      ("_process::empty_process", 1)):
             self.assertIn("hot_a.gd::%s %d " % (k, n), out)
         self.assertNotIn("_ready::node_lookup", out)  # _ready is cold
-        self.assertNotIn("cold_b.gd", out)
+        self.assertNotIn("FAIL gd-perf: cold_b.gd", out)
         self.assertNotIn("_process::untyped_param", out)
         with open(os.path.join(d, "ci/efficiency/gd-perf-hot.txt"), "a") as fh:
             fh.write("cold+: tick\n")
@@ -555,6 +556,7 @@ class GdPerf(unittest.TestCase):
 
     def test_baseline(self):
         d = project({"hot_a.gd": GDP, "ci/efficiency/gd-perf-hot.txt": GDP_HOT})
+        run("check-gd-perf.py", "--init-native", d)
         self.assertEqual(run("check-gd-perf.py", "--init", d)[0], 0)
         self.assertEqual(run("check-gd-perf.py", d)[0], 0)
         with open(os.path.join(d, "hot_a.gd"), "a") as fh:
@@ -573,6 +575,8 @@ class GdPerf(unittest.TestCase):
         subprocess.run(["git", "-C", game, "add", "."], check=True)
         os.makedirs(os.path.join(game, "addons"))
         os.symlink(os.path.join(addon, "addons/gs_x"), os.path.join(game, "addons/gs_x"))
+        for repo in (game, addon):
+            run("check-gd-perf.py", "--init-native", "--no-addons", repo)
         return game, addon
 
     def test_linked_addon_own_hot_list(self):
@@ -636,10 +640,17 @@ class GdHotNative(unittest.TestCase):
         self.assertEqual(code, 0, out)
         return d
 
-    def test_opt_in(self):
+    def test_on_without_a_baseline(self):
         d = project({"a.gd": HOT_GD})
-        self.assertEqual(run("check-gd-perf.py", d)[0], 0)
+        code, out = run("check-gd-perf.py", d)
+        self.assertEqual(code, 1)
+        self.assertIn("a.gd::_move::hot_gdscript 1 lines (baseline none)", out)
         self.assertFalse(os.path.exists(os.path.join(d, "ci/efficiency/gd-hot-native.tsv")))
+
+    def test_calls_into_other_files(self):
+        d = self.opted_in({"a.gd": "func tick() -> void:\n\tpass\n\tother.far_move()\n", "b.gd": ""})
+        self.append(d, "b.gd", "func far_move() -> void:\n\tvisible = true\n")
+        self.assertIn("b.gd::far_move::unported_gdscript 1 lines (baseline none)", run("check-gd-perf.py", d)[1])
 
     def test_new_and_grown_tick_code_fails(self):
         d = self.opted_in({"a.gd": HOT_GD})
@@ -659,14 +670,19 @@ class GdHotNative(unittest.TestCase):
 
     def test_markers(self):
         d = self.opted_in({"a.gd": HOT_GD})
-        body = "func %s_tick() -> void:\n\tpass\n\trotation.y = 1.0\n"
-        self.append(d, "a.gd", "\n# native-twin: GSSimAim.step\n" + body % "a")
-        self.append(d, "a.gd", "\n## Aim.\n# hot-script: one-off round end\n@warning_ignore(\"x\")\n" + body % "b")
+        body = "func %s_tick() -> void:\n\trotation.y = 1.0\n"
+        self.append(d, "a.gd", "\n# native-twin: GSSimAim.step\nfunc a_tick() -> void:\n\t_native.step()\n")
+        self.append(d, "a.gd", "\n## Aim.\n# hot-script: rules round end\n@warning_ignore(\"x\")\n" + body % "b")
         self.assertEqual(run("check-gd-perf.py", d)[0], 0)
-        self.append(d, "a.gd", "\n# hot-script:\n" + body % "c")  # no reason
+        self.append(d, "a.gd", "\n# hot-script: it is fine\n" + body % "c")  # no category
+        self.append(d, "a.gd", "\n# native-twin: GSSimAim.step\n" + body % "e")  # does not call step
+        self.append(d, "a.gd", "\n# native-twin: GSSimAim.step\nfunc f_tick() -> void:\n\tfor p in ps:\n\t\t_native.step(p)\n")
         code, out = run("check-gd-perf.py", d)
         self.assertEqual(code, 1)
-        self.assertIn("c_tick", out)
+        for name in ("c_tick", "e_tick", "f_tick"):
+            self.assertIn("a.gd::%s::unported_gdscript" % name, out)
+        self.assertNotIn("a_tick::", out)
+        self.assertNotIn("b_tick::", out)
 
     def test_hot_list_hud_and_tools(self):
         d = self.opted_in({"hot_a.gd": "", "ci/efficiency/gd-perf-hot.txt": "hot*.gd\n"})
