@@ -22,8 +22,8 @@ ROOT = re.compile(r"^(?:_process|_physics_process|_?(?:tick|step|simulate)(?:_\w
 SKIP = re.compile(r"(?:^|/)(?:examples|tests?|tools)/|(?:^|[/_])hud(?=[_./])")
 MARKER = re.compile(r"#\s*(?:native-twin:\s*[\w.]*\w|hot-script:\s*\S+\s+\S+)")
 NAME = re.compile(r"(?<![\w.])(?:self\.)?([A-Za-z_]\w*)")
-HINT = ("gd-native: the hot path is Rust. Write it in gs-sim with a GDScript fallback and mark the function "
-        "`# native-twin: GSSimClass.method`, or say why not: `# hot-script: <reason>` (comment above the func).")
+HINT = ("gd-native: the hot path is Rust. Write it in gs-sim, with no GDScript fallback or twin; mark the function "
+        "that calls into it `# native-twin: GSSimClass.method`, or say why not: `# hot-script: <reason>` (comment above the func).")
 
 
 def marked(lines, a):
