@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # gs-ci history
 
 Stories whose bug could come back. The live rule from each is in [design.md](design.md) or [CLAUDE.md](../CLAUDE.md).

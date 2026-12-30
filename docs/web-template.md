@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Custom web export template
 
 `scripts/build-web-template.sh` builds a Godot 4.7.2-stable web template (dlink / GDExtension, single-threaded) from source with pinned versions (godot tag + commit, emsdk 4.0.20, scons 4.9.1) and unused modules disabled, `optimize=size lto=full`. Run it through heavy on the build VM (the side-module link peaks above 4 GB, so `HEAVY_JOB_MAX_GB` must allow 8; a 4.7 GB ceiling OOM-killed the first attempt):

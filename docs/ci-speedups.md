@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # CI and test speedups
 
 Measured on dev02, 2026-10-22, game-fatal-contact (`./game.sh --no-parse test <suite>`, one at a time under `heavy`). Numbers are in the table below.

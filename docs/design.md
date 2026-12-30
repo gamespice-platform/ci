@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # gs-ci design
 
 Why the shared CI is shaped the way it is. [README.md](../README.md) is the interface and explains the inputs; this file is the reasoning behind the parts a maintainer is most likely to "simplify". The rules are one line each in [CLAUDE.md](../CLAUDE.md).

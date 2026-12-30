@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Efficiency gates: turning them on and scheduling the nightly report
 
 The gates (size, frame hazards, duplication, perf smoke) are opt-in per caller and ratchet: a baseline under `ci/efficiency/` or `ci/perf/smoke.json` is committed first, then the caller sets `efficiency: true` (and `perf: true`). Callers pin `@v1`, which does not have those inputs until the tag moves, so the flags stay off until then.

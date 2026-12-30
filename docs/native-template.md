@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # Custom native release templates (runtime BC compression)
 
 The official Godot 4.7.2 Windows and Linux release templates cannot compress an image at runtime. etcpak, the CPU BC compressor, registers `Image::_image_compress_bc_func` only in editor builds (`TOOLS_ENABLED`), and betsy, the GPU compressor, is left out of templates unless the build sets `betsy_export_templates=yes`. A game that builds textures at runtime and calls `Image.compress(COMPRESS_S3TC)` gets `_image_compress_bc_func is null` and keeps the texture raw in VRAM. A raw RGBA8 texture is 4 times the size of BC3 (DXT5) and 8 times the size of BC1.
