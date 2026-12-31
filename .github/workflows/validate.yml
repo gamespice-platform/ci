@@ -219,8 +219,8 @@ jobs:
               run: gs-ci/scripts/resolve-deps.sh project
 
             # Before the suites: an export without a cfg filter ships without the
-            # addons' cfg/addons/*.yml, and nothing at runtime says so.
-            - name: Export presets keep cfg/addons
+            # addons' cfg/addon/*.yml, and nothing at runtime says so.
+            - name: Export presets keep cfg/addon
               run: gs-ci/scripts/check-export-filter.sh project
 
             # A literal * or ? in a cfg file name cannot exist on Windows or in a pack.

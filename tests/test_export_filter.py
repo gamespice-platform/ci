@@ -28,7 +28,7 @@ class ExportFilter(unittest.TestCase):
         self.assertIn("FAIL", out)
 
     def test_deliberate_exclude_is_a_note(self):
-        code, out = check(("addons.lock, cfg/addons/*", "tools/*, cfg/*"))
+        code, out = check(("addons.lock, cfg/addon/*", "tools/*, cfg/*"))
         self.assertEqual(code, 0)
         self.assertIn("WARN", out)
 
