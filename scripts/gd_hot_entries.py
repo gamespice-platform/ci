@@ -168,6 +168,21 @@ def block_end(lines, i):
     return end
 
 
+def framed(lines, names):
+    """The functions and lambdas this file connects to a frame signal, other than once: they run every frame."""
+    out = set()
+    for raw in lines:
+        code = strip_comment(raw)
+        found = [(m.start(), m.group(1)) for m in VALUE.finditer(code) if m.group(1) in names]
+        found += [(m.start(), m.group(1)) for m in NAMED.finditer(code) if m.group(1) in names]
+        if "CONNECT_ONE_SHOT" in code:
+            continue
+        out |= {name for at, name in found if CONNECT.search(code[:at])}
+        if any(CONNECT.search(code[:m.start()]) for m in LAMBDA.finditer(code)):
+            out.add("frame=lambda")
+    return out
+
+
 def handed_over(lines, names):
     """(entries, {slot: units}, [(label, first line, last line)] of the lambdas) this file hands over:
     an entry is always hot, a slot's units are once something hot calls the slot."""

@@ -540,20 +540,24 @@ class GdPerf(unittest.TestCase):
         d = project({"hot_a.gd": GDP, "cold_b.gd": GDP, "ci/efficiency/gd-perf-hot.txt": GDP_HOT})
         code, out = run("check-gd-perf.py", d)
         self.assertEqual(code, 1)
-        for k, n in (("<members>::untyped_var", 1), ("<members>::untyped_array", 1), ("_ready::no_return_type", 1),
-                     ("_ready::untyped_var", 1), ("tick::untyped_param", 1), ("tick::untyped_var", 1),
+        for k, n in (("tick::untyped_param", 1), ("tick::untyped_var", 1),
                      ("tick::node_lookup", 1), ("tick::alloc", 3), ("tick::string_build", 1),
                      ("tick::dynamic_call", 3), ("tick::singleton_lookup", 1), ("tick::emit_in_loop", 1),
                      ("_process::empty_process", 1)):
             self.assertIn("hot_a.gd::%s %d " % (k, n), out)
-        self.assertNotIn("_ready::node_lookup", out)  # _ready is cold
+        self.assertNotIn("_ready::", out)  # _ready is cold: nothing is counted there
+        self.assertNotIn("<members>::", out)  # declarations run once
         self.assertNotIn("FAIL gd-perf: cold_b.gd", out)
         self.assertNotIn("_process::untyped_param", out)
         with open(os.path.join(d, "ci/efficiency/gd-perf-hot.txt"), "a") as fh:
             fh.write("cold+: tick\n")
         out = run("check-gd-perf.py", d)[1]
-        self.assertNotIn("tick::node_lookup", out)  # named cold: typing only
-        self.assertIn("tick::untyped_param", out)
+        self.assertNotIn("tick::", out)  # named cold
+
+    def test_empty_callable_is_no_dynamic_call(self):
+        d = project({"hot_a.gd": "func tick() -> void:\n\tvar a := Callable()\n\tvar b := Callable(self, \"x\")\n",
+                     "ci/efficiency/gd-perf-hot.txt": GDP_HOT})
+        self.assertIn("hot_a.gd::tick::dynamic_call 1 ", run("check-gd-perf.py", d)[1])
 
     def test_baseline(self):
         d = project({"hot_a.gd": GDP, "ci/efficiency/gd-perf-hot.txt": GDP_HOT})
@@ -697,6 +701,21 @@ class GdHotNative(unittest.TestCase):
         for name in ("b_load", "c_tick"):  # no sentence; a tick name
             self.assertIn("zq.gd::%s::unported_gdscript" % name, out)
 
+    def test_warned_loops_by_how_they_are_started(self):
+        note = "\n# hot-script: rules map load. Per-tick work here: WRITE IT IN RUST.\n"
+        loop = "func %s() -> void:\n\tfor p in ps:\n\t\tp.visible = true\n"
+        names = ("_per_frame", "_once", "_handed", "_draw", "zq_tick")
+        out = self.strict({"a.gd": ""}, "a.gd", """var _n := GSSimAim.new()
+func setup() -> void:
+\tget_tree().process_frame.connect(_per_frame)
+\tget_tree().process_frame.connect(_once, CONNECT_ONE_SHOT)
+\t_n.bind(_handed)
+""" + "".join(note + loop % n for n in names))
+        for name in ("_per_frame", "_draw", "zq_tick"):  # every tick or frame: no marker excuses the loop
+            self.assertIn("a.gd::%s::unported_gdscript" % name, out)
+        for name in ("_once", "_handed"):
+            self.assertNotIn("a.gd::%s::" % name, out)
+
     def test_hot_list_hud_and_tools(self):
         with open(os.path.join(S, "data", "rust-calls.txt"), encoding="utf-8") as fh:
             called = next(n for n in (ln.strip() for ln in fh)
@@ -799,8 +818,9 @@ func far_tick(
             for text in (body, "# hot-script: rules round end\n" + body):
                 d = self.opted_in({rel: ""})
                 self.append(d, rel, text)
-                out = subprocess.run([sys.executable, os.path.join(gate, "check-gd-perf.py"), d],
-                                     capture_output=True, text=True).stdout
+                r = subprocess.run([sys.executable, os.path.join(gate, "check-gd-perf.py"), d],
+                                   capture_output=True, text=True)
+                out = r.stdout + r.stderr
                 self.assertIn("%s::%s::unported_gdscript 1 lines" % (rel, name), out)
 
     def test_engine_tick_only_forwards(self):

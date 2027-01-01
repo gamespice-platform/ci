@@ -10,7 +10,7 @@ used, and a `cold+: REGEX` line adds names to whichever applies. With no hot fil
 
 Kinds, counted per function (key `path::func::kind`, count = sites, as check-frame-hazards):
 
-  typing, every function and the member block (`<members>`):
+  typing (member declarations and functions outside the tick set are not counted):
     untyped_var      `var x = ...` / `var x` with no type (`:=` is typed by inference, allowed)
     untyped_param    a parameter with no `: Type` (and no `:=` default)
     no_return_type   a named func with no `-> Type`
@@ -24,7 +24,7 @@ Kinds, counted per function (key `path::func::kind`, count = sites, as check-fra
     string_build     print*, str(), .format(), "..." % x, + "..." unless an enclosing `if`
                      names a debug/verbose/log/trace flag
     dynamic_call     call/callv/call_deferred, has_method, get/set by string, Callable(), .bind(),
-                     emit_signal (a get/set on a name declared Dictionary in the file is a hash
+                     emit_signal (an empty Callable() is a null value, not counted; a get/set on a name declared Dictionary in the file is a hash
                      lookup, not a property by name, and is not counted)
     singleton_lookup Engine.get_singleton, get_world_3d(), .direct_space_state, get_tree(),
                      ProjectSettings.get_setting
@@ -76,7 +76,7 @@ HOT_PATTERNS = [
     ("string_build", re.compile(r"\b(?:print|prints|printt|printerr|printraw|print_debug|print_rich)\s*\("
                                 r"|\bstr\s*\(|\.format\s*\(|[\"']\s*%\s*[\w\[(]|\+=?\s*[\"']|[\"']\s*\+")),
     ("dynamic_call", re.compile(r"(?:\.|(?<![\w.]))(?:call|callv|call_deferred|emit_signal)\s*\(|\bhas_method\s*\("
-                                r"|\.(?:get|set)\s*\(\s*&?[\"']|\bCallable\s*\(|\.bind\s*\(")),
+                                r"|\.(?:get|set)\s*\(\s*&?[\"']|\bCallable\s*\(\s*[^)\s]|\.bind\s*\(")),
     ("singleton_lookup", re.compile(r"\bEngine\.get_singleton\s*\(|\bget_world_3d\s*\(\s*\)|\.direct_space_state\b"
                                     r"|(?<![\w.])get_tree\s*\(|\bProjectSettings\.get_setting\s*\(")),
 ]
@@ -213,7 +213,8 @@ def scan_file(rel, lines, cold, over):
     dict_get = re.compile(r"\b(?:%s)\.(?:get|set)\s*\(" % "|".join(map(re.escape, sorted(dicts)))) if dicts else None
 
     def add(func, kind, raw):
-        if allowed(raw, kind):
+        # Only tick code is held to the practices: member declarations and cold functions are not.
+        if func not in ticked and kind != "empty_process" or allowed(raw, kind):
             return
         k = "%s::%s::%s" % (rel, func, kind)
         cur[k] = cur.get(k, 0) + 1

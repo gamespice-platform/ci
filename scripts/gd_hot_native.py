@@ -27,7 +27,8 @@ and it qualifies only as:
     # native-twin: GSSimClass.method   the body calls `method` and has no for/while loop
     # hot-script: hud|menu <why>       HUD or menu code
     # hot-script: rules|hook <why>     game rules or an override hook. With a for/while loop it must also
-                                       say "WRITE IT IN RUST" and must not be an entry point or ROOT name
+                                       say "WRITE IT IN RUST" and must not be a ROOT name, _draw, _integrate_forces,
+                                       _process_modification or connected to a frame signal
 A traced function is never excused by a hot-script marker: only a native-twin, or going away.
 A _process or _physics_process that stays only to call Rust is a native-twin whose comment also says
 "WRITE IT IN RUST", and its body is nothing but guards and that call.
@@ -42,6 +43,7 @@ LABEL = "gd-native"
 STRICT_BASELINE = "ci/efficiency/gd-hot-strict.tsv"
 STRICT_LABEL = "gd-native-strict"
 ROOT = re.compile(r"^(?:_process|_physics_process|_?(?:tick|step|simulate)(?:_\w+)?|\w+_(?:tick|step))$")
+EVERY_FRAME = re.compile(r"^(?:_integrate_forces|_process_modification(?:_with_delta)?|_draw)$")
 SKIP = re.compile(r"(?:^|/)(?:examples|tests?|tools)/|(?:^|[/_])hud(?=[_./])")
 MARKER = re.compile(r"#\s*(?:native-twin:\s*[\w.]*\w|hot-script:\s*\S+\s+\S+)")
 NAME = re.compile(r"(?<![\w.])(?:self\.)?([A-Za-z_]\w*)")
@@ -104,11 +106,12 @@ def perf_hot(rel, lines, cold, signature, over=(frozenset(), {})):
     trace = {**gd_hot_entries.traced(), **over[1]}
     funcs = effgate.functions(lines, whole=True)
     called = gd_hot_entries.rust_calls() | {n for r, n in over[0] if r == rel}
-    ticked, entries = listed(rel, lines, funcs, cold, trace, called, gd_hot_entries.rust_slots())
+    ticked = listed(rel, lines, funcs, cold, trace, called, gd_hot_entries.rust_slots())[0]
+    framed = gd_hot_entries.framed(lines, {n for n, _, _ in funcs})
     for name, a, b in funcs:
         if name in ticked:
             body = lines[signature(lines, a)[2] + 1:b + 1]
-            if cold_marker(header(lines, a), body, (rel, name) in trace, name in entries or bool(ROOT.match(name))):
+            if cold_marker(header(lines, a), body, (rel, name) in trace, every_tick(name, framed)):
                 ticked.discard(name)
     return ticked
 
@@ -171,23 +174,28 @@ def head_of(lines, name, a):
     return out
 
 
-def cold_marker(head, body, traced, entry):
+def every_tick(name, framed):
+    """Whether the name or a frame signal alone says the function runs every tick or frame."""
+    return bool(ROOT.match(name) or EVERY_FRAME.match(name)) or name in framed
+
+
+def cold_marker(head, body, traced, ticks):
     """Whether a hot-script marker shows the function to be cold. Never for a traced one; one with a loop
-    needs the "WRITE IT IN RUST" sentence and may not be an entry point or ROOT name, unless hud|menu."""
+    needs the "WRITE IT IN RUST" sentence and may not be one every_tick() names, unless hud|menu."""
     if traced:
         return False
     loops = any(LOOP.match(l) for l in body)
     warned = any(WARNING.search(l) for l in head)
     for raw in head:
         m = REASON.search(raw)
-        if m and (m.group(1) in ("hud", "menu") or not loops or warned and not entry):
+        if m and (m.group(1) in ("hud", "menu") or not loops or warned and not ticks):
             return True
     return False
 
 
-def qualified(lines, a, body, head, traced, entry):
+def qualified(lines, a, body, head, traced, ticks):
     """Whether the function's marker is one the strict ratchet accepts."""
-    if cold_marker(head, body, traced, entry):
+    if cold_marker(head, body, traced, ticks):
         return True
     if any(LOOP.match(l) for l in body):
         return False
@@ -219,6 +227,7 @@ def measure_strict(root, globs, cold, signature, counted):
     hooked, over = gd_hot_entries.overrides(root)
     trace = {**gd_hot_entries.traced(), **over}
     files, owner, bodies, entries, slots, todo = {}, {}, {}, set(), {}, []
+    frames = {}
     for rel in effgate.gd_files(root):
         lines = effgate.read_lines(root, rel)
         funcs = effgate.functions(lines, whole=True)
@@ -227,6 +236,7 @@ def measure_strict(root, globs, cold, signature, counted):
             units = [u for u in units if (rel, u[0]) in trace]  # the rest of the file is left out
         else:
             found, filled, lambdas = gd_hot_entries.handed_over(lines, {n for n, _, _ in funcs})
+            frames[rel] = gd_hot_entries.framed(lines, {n for n, _, _ in funcs})
             units += lambdas
             entries.update((rel, n) for n in found)
             entries.update((rel, n) for n, _, _ in funcs if gd_hot_entries.ENGINE.match(n))
@@ -268,8 +278,8 @@ def measure_strict(root, globs, cold, signature, counted):
                 continue
             body = lines[(signature(lines, a)[2] if name.isidentifier() else a) + 1:b + 1]
             key = (rel, name)
-            entry = key in entries or bool(ROOT.match(name))
-            ok = qualified(lines, a, body, head_of(lines, name, a), key in trace, entry)
+            ok = qualified(lines, a, body, head_of(lines, name, a), key in trace,
+                           every_tick(name, frames.get(rel, ())))
             n = 0 if ok else count(lines, a, body, key in entries)
             if n:
                 k = "%s::%s::unported_gdscript" % (rel, name)
