@@ -1,6 +1,7 @@
 """Fixtures for the efficiency gates. Run: python3 -m unittest discover -s tests"""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -787,12 +788,20 @@ func far_tick(
         self.assertIn("a.gd::far_tick::hot_gdscript 1 lines", out)
 
     def test_traced_function(self):
-        with open(os.path.join(S, "data", "tick-functions.tsv"), encoding="utf-8") as fh:
-            rel, name = next(ln.split("\t")[:2] for ln in fh if not ln.startswith("#") and "\t_on_" in ln)
-        out = self.strict({rel: ""}, rel, "func %s() -> void:\n\tvisible = true\n" % name)
-        self.assertIn("%s::%s::unported_gdscript 1 lines" % (rel, name), out)
-        marked = "# hot-script: rules round end\nfunc %s() -> void:\n\tvisible = true\n" % name
-        self.assertIn("%s::%s::unported_gdscript" % (rel, name), self.strict({rel: ""}, rel, marked))
+        # The list may be empty (nothing hot is left in GDScript), so the gate is run from a copy with one row of its own.
+        rel, name = "zq.gd", "_on_zq"
+        with tempfile.TemporaryDirectory() as tmp:
+            gate = os.path.join(tmp, "scripts")
+            shutil.copytree(S, gate)
+            with open(os.path.join(gate, "data", "tick-functions.tsv"), "a", encoding="utf-8") as fh:
+                fh.write("%s\t%s\ttick\n" % (rel, name))
+            body = "func %s() -> void:\n\tvisible = true\n" % name
+            for text in (body, "# hot-script: rules round end\n" + body):
+                d = self.opted_in({rel: ""})
+                self.append(d, rel, text)
+                out = subprocess.run([sys.executable, os.path.join(gate, "check-gd-perf.py"), d],
+                                     capture_output=True, text=True).stdout
+                self.assertIn("%s::%s::unported_gdscript 1 lines" % (rel, name), out)
 
     def test_engine_tick_only_forwards(self):
         body = "%sfunc _process(d: float) -> void:\n%s\t_n.step(d)\n"

@@ -27,6 +27,7 @@ airdrift_game_build.gd	is_covered
 airdrift_game_build.gd	tick_once
 airdrift_game_build.gd	tick_timers_only
 airdrift_game_build.gd	world_is_static
+airdrift_game_state.gd	world_is_static
 airdrift_hunters.gd	patrol_point
 airdrift_ladder_mode.gd	_native_tail
 airdrift_ladder_mode.gd	_simulate
@@ -139,6 +140,8 @@ airdrift_spectate.gd	eye_pose
 airdrift_surf_course.gd	event_at
 airdrift_surf_course.gd	progress
 airdrift_surf_course.gd	score
+airdrift_vote.gd	_voters
+airdrift_weapon_layer.gd	reset_key
 airdrift_weapon_net.gd	send_snapshot
 aw_ads_rules.gd	_seed_def_row
 aw_ads_rules.gd	_value_now
@@ -968,6 +971,7 @@ dd_truck_net.gd	speed_ms
 dd_trucks.gd	get_truck
 dd_trucks.gd	starter
 dd_trucks.gd	upgrade_cost
+dd_vote.gd	_round_playing
 dd_vote.gd	is_waiting_for_road
 dd_vote.gd	note_road_clear
 dd_walker.gd	facing
@@ -1172,14 +1176,24 @@ fc_bot_loadouts.gd	draw
 fc_bot_loadouts.gd	draw_kit
 fc_bot_loadouts.gd	pick
 fc_bot_loadouts.gd	weight_of
+fc_bots_world.gd	_load_links
 fc_bots_world.gd	_walkable_near
+fc_bots_world.gd	contact
+fc_bots_world.gd	contacts
+fc_bots_world.gd	drops
+fc_bots_world.gd	line_of_sight
 fc_bots_world.gd	now
+fc_bots_world.gd	projectile_speed
+fc_bots_world.gd	route
+fc_bots_world.gd	route_detail
 fc_bots_world.gd	route_detail_as
-fc_bots_world_nav.gd	_load_links
+fc_bots_world.gd	sight_callable
+fc_bots_world.gd	surf_for_map
+fc_bots_world.gd	walkable_near
+fc_bots_world.gd	wall_ahead
+fc_bots_world.gd	waypoints
 fc_bots_world_nav.gd	_make_lead
 fc_bots_world_nav.gd	_on_bullet_rules
-fc_bots_world_nav.gd	route
-fc_bots_world_nav.gd	surf_for_map
 fc_client.gd	_ask_prop
 fc_client.gd	_cycled_slot
 fc_client.gd	_menu_open
@@ -1263,6 +1277,7 @@ fc_game.gd	players
 fc_game.gd	resolving_shot
 fc_game.gd	respawn_player
 fc_game.gd	respawn_time_set
+fc_game.gd	ring_feet
 fc_game.gd	roster_generation
 fc_game.gd	rule
 fc_game.gd	set_movement_rules
@@ -1442,6 +1457,7 @@ fc_kill_pov_view.gd	_start
 fc_kill_pov_view.gd	_swap_rig
 fc_kill_pov_view.gd	_take_rig
 fc_kill_pov_view.gd	_weapon_in
+fc_kill_pov_view.gd	warm_killers
 fc_killcam_shots.gd	_build_fx
 fc_killcam_shots.gd	play_shot
 fc_killcam_shots.gd	take
@@ -1941,6 +1957,7 @@ gs_ambience.gd	_tick_oneshots
 gs_ambience.gd	advance
 gs_ambience.gd	duck
 gs_ambience.gd	effective_mood
+gs_ambience.gd	mood_names
 gs_ambience.gd	unduck
 gs_ambience_config.gd	allowed
 gs_ambience_director.gd	follow_roof
@@ -2107,6 +2124,7 @@ gs_bot_brain.gd	_walk
 gs_bot_brain.gd	_waypoint_native
 gs_bot_brain.gd	hurt
 gs_bot_brain.gd	ride_ended
+gs_bot_brain.gd	roam_target
 gs_bot_brain.gd	row_intent
 gs_bot_brain.gd	row_plain
 gs_bot_brain.gd	row_sit
@@ -2211,6 +2229,9 @@ gs_bot_ride_harvest_job.gd	_teardown
 gs_bot_ride_harvest_job.gd	step
 gs_bot_settings.gd	style_stamp
 gs_bot_settings.gd	style_table
+gs_bot_spacing.gd	_tie
+gs_bot_spacing.gd	nudge
+gs_bot_spacing.gd	pushes
 gs_bot_style.gd	_hide
 gs_bot_style.gd	engage
 gs_bot_style.gd	home_to
@@ -2413,6 +2434,8 @@ gs_chat_window.gd	scroll_history
 gs_chat_window.gd	set_channel
 gs_client_chat.gd	send
 gs_client_link.gd	send_kind
+gs_client_link_loading.gd	ping_ms
+gs_client_link_loading.gd	rtt_ms
 gs_client_link_services.gd	replicated_cvar
 gs_client_link_services.gd	want_scoreboard
 gs_client_link_state.gd	is_connected_to_server
@@ -2447,6 +2470,7 @@ gs_combat_base.gd	hitboxes_of
 gs_combat_base.gd	register_health
 gs_combat_base.gd	register_hitboxes
 gs_combat_base.gd	set_authoritative_origin
+gs_combat_config.gd	max_rewind_sec
 gs_combat_manager.gd	_emit_limb_hit
 gs_combat_manager.gd	_entity_id_of
 gs_combat_manager.gd	apply_damage
@@ -2507,6 +2531,7 @@ gs_damage.gd	is_headshot
 gs_damage.gd	refuse
 gs_damage.gd	scale_by
 gs_damage_immunity.gd	clear
+gs_damage_immunity.gd	is_immune
 gs_damage_immunity.gd	kinds_of
 gs_damage_immunity.gd	set_immune
 gs_damage_numbers.gd	_add
@@ -2685,6 +2710,7 @@ gs_fps_controller.gd	teleport
 gs_fps_controller_batch.gd	dispatch
 gs_fps_controller_batch.gd	tick_one
 gs_fps_controller_batch.gd	tick_rest
+gs_fps_controller_render.gd	previous_position
 gs_fps_controller_render.gd	render_position
 gs_fps_controller_signals.gd	apply_external_velocity
 gs_fps_flat_body.gd	_hull_list
@@ -2802,6 +2828,7 @@ gs_fps_simulator.gd	step
 gs_fps_sprint_rules.gd	_members
 gs_fps_sprint_rules.gd	apply_to
 gs_fps_state.gd	copy_from
+gs_fps_state.gd	duplicate_state
 gs_fps_state.gd	horizontal_speed
 gs_fps_state.gd	is_crouched
 gs_fps_state.gd	is_grounded
@@ -4339,6 +4366,7 @@ gs_npc_senses.gd	packed_blockers
 gs_npc_senses.gd	perceives
 gs_npc_senses.gd	sight_blocked
 gs_npc_senses.gd	update_target
+gs_npc_senses.gd	update_targets
 gs_npc_spawner.gd	_refuse
 gs_npc_spawner.gd	_resolve_world
 gs_npc_spawner.gd	_resource
@@ -5654,6 +5682,7 @@ gs_vote_director.gd	player_count
 gs_vote_director_ballot.gd	is_counting_down
 gs_vote_director_ballot.gd	is_voting
 gs_vote_round_game.gd	_ballot_may_open
+gs_vote_round_game.gd	_round_playing
 gs_vote_round_game.gd	_ticked
 gs_vote_round_game.gd	_voters
 gs_vote_round_game.gd	advance
@@ -5727,6 +5756,7 @@ gs_weapon_arsenal.gd	fitting_at
 gs_weapon_arsenal.gd	give
 gs_weapon_arsenal.gd	has_slot
 gs_weapon_arsenal.gd	idle_recall
+gs_weapon_arsenal.gd	idle_tick
 gs_weapon_arsenal.gd	idle_tick_row
 gs_weapon_arsenal.gd	is_cooling_for
 gs_weapon_arsenal.gd	is_idle_for
@@ -5878,6 +5908,7 @@ gs_weapon_command.gd	equals
 gs_weapon_def.gd	allowed_fire_modes
 gs_weapon_def.gd	fire_mode_at
 gs_weapon_def.gd	has_tag
+gs_weapon_def.gd	is_continuous
 gs_weapon_def.gd	name_or_id
 gs_weapon_def.gd	param_float
 gs_weapon_def.gd	reserve_cap
@@ -6147,6 +6178,7 @@ gs_workbench_spawn_editor.gd	_fade
 gs_workbench_spawn_gizmo.gd	fade
 hs_bots.gd	_prepare
 hs_bots.gd	drive
+hs_bots.gd	settings
 hs_bots_survey.gd	_shout
 hs_bots_survey.gd	on_taunted
 hs_client.gd	_covered
@@ -6286,6 +6318,8 @@ hs_net_command.gd	_wire_names
 hs_net_command.gd	_write
 hs_player.gd	_atlas
 hs_player.gd	aim_direction
+hs_player.gd	before_tick
+hs_player.gd	component
 hs_player.gd	eye_position
 hs_player.gd	hull_height
 hs_player.gd	is_alive
@@ -6349,6 +6383,7 @@ hungry_field.gd	radius_of
 hungry_field.gd	refill
 hungry_field.gd	reseed
 hungry_field.gd	take
+hungry_grid.gd	_worth
 hungry_grid.gd	place
 hungry_grid.gd	remove
 hungry_hazards.gd	_on_placements_changed
@@ -6584,6 +6619,7 @@ hungry_world.gd	set_tick
 hungry_world.gd	simulate_piece
 hungry_world.gd	spawn
 hungry_world.gd	tick
+hungry_world_adopt.gd	_grid_worth
 hungry_world_adopt.gd	adopt_layout
 hungry_world_adopt.gd	adopt_predicted
 hungry_world_adopt.gd	adopt_projectile
@@ -6716,6 +6752,7 @@ mm_controller.gd	_on_pre_simulate
 mm_controller.gd	is_thrown
 mm_doors.gd	_state_sync
 mm_doors.gd	apply
+mm_doors.gd	bound_state
 mm_doors.gd	door_for
 mm_doors.gd	flips_for
 mm_doors.gd	fraction
@@ -6844,6 +6881,7 @@ mm_player.gd	_speed_scale
 mm_player.gd	_tick_controller
 mm_player.gd	aim_direction
 mm_player.gd	before_tick
+mm_player.gd	component
 mm_player.gd	eye_position
 mm_player.gd	is_alive
 mm_player.gd	move_tick
@@ -6853,10 +6891,15 @@ mm_player_net.gd	_net_interpolated
 mm_player_net.gd	_net_simulate
 mm_player_net.gd	_net_state_applied
 mm_player_net.gd	pull
+mm_progress.gd	_after_record
+mm_progress.gd	_begin
+mm_progress.gd	_body
+mm_progress.gd	_key
 mm_progress.gd	on_hero
 mm_progress.gd	on_innocent
 mm_progress.gd	on_missed
 mm_progress.gd	on_shot
+mm_progress.gd	record
 mm_request.gd	_read
 mm_request.gd	_type_name
 mm_request.gd	_validate
@@ -6869,6 +6912,7 @@ mm_rows.gd	ready
 mm_rows.gd	tick
 mm_rules.gd	_round_outcome
 mm_rules.gd	round_outcome
+mm_services.gd	_team_of
 mm_spectate.gd	_body_of
 mm_spectate.gd	_current_tick
 mm_spectate.gd	_is_alive
@@ -7174,6 +7218,7 @@ playlot_entity.gd	hop
 playlot_entity.gd	is_on_ground
 playlot_entity.gd	look_at_direction
 playlot_entity.gd	row_to_sense
+playlot_entity.gd	senses_faction
 playlot_entity.gd	target
 playlot_entity.gd	tune
 playlot_event.gd	_read
@@ -7280,6 +7325,8 @@ playlot_net_link.gd	can_reach
 playlot_npc_net.gd	_on_weapon_state
 playlot_npc_net.gd	_setup_mirror
 playlot_npc_net.gd	_show_weapon
+playlot_npc_world.gd	all_npcs
+playlot_npc_world.gd	npcs_near
 playlot_player.gd	adopt_ride
 playlot_player.gd	pending_command
 playlot_player.gd	present_beacon
@@ -7346,6 +7393,7 @@ playlot_tick.gd	_simulate_tick
 playlot_tick.gd	_swing_doors
 playlot_tick.gd	_sync_noclip_permits
 playlot_tick.gd	_tick_entities
+playlot_tick.gd	current_tick
 playlot_tick.gd	nearest_waypoint
 playlot_tick.gd	tick_once
 playlot_tick.gd	tick_timers_only
@@ -7359,6 +7407,7 @@ playlot_weapon.gd	_held
 playlot_weapon.gd	_tick
 playlot_weapon.gd	held
 playlot_weapon.gd	tick
+playlot_weapon_layer.gd	_entity
 playlot_weapon_net.gd	watch
 sc_arena.gd	muzzle
 sc_audio.gd	_at
@@ -7563,7 +7612,6 @@ sc_rows.gd	ready
 sc_rows.gd	release
 sc_rows.gd	tick
 sc_spectate.gd	_display_name
-sc_spectate.gd	_fixed_index
 sc_spectate.gd	_is_alive
 sc_spectate.gd	_participants
 sc_spectate.gd	_pose_of
@@ -8021,6 +8069,7 @@ zee_watched_magazine.gd	update
 zee_weapon_art.gd	_parse_keys
 zee_weapon_art.gd	_transform
 zee_weapon_art.gd	aim_transform
+zee_weapon_art.gd	has_model
 zee_weapon_art.gd	hip_muzzle
 zee_weapon_art.gd	magazine_transform
 zee_weapon_art.gd	orientation
@@ -8442,6 +8491,7 @@ zz_game.gd	map_wave_changed
 zz_game.gd	mend_barricade
 zz_game.gd	motor_turns_now
 zz_game.gd	nav_percent
+zz_game.gd	nearest_hazard
 zz_game.gd	open_gate
 zz_game.gd	personas
 zz_game.gd	pin_damage
@@ -8992,6 +9042,7 @@ zz_view_model.gd	_sound
 zz_view_model.gd	play_shot
 zz_view_model.gd	show_weapon
 zz_view_model.gd	step
+zz_vote.gd	_round_playing
 zz_vote.gd	_voters
 zz_vote.gd	advance
 zz_watch_cull.gd	_despawn
@@ -9102,5 +9153,6 @@ zz_zombie_view.gd	stump_limb
 zz_zombie_view.gd	wound_at
 zz_zombie_view_base.gd	drawn_velocity
 zz_zombie_view_base.gd	go_limp
+zz_zombie_view_fade.gd	set_fade
 zz_zombie_view_hits.gd	flinch
 zz_zombie_view_hits.gd	flinch_from

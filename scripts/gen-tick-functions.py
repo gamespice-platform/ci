@@ -2,14 +2,15 @@
 
     python3 scripts/gen-tick-functions.py <trace.tsv> <gs-sim dir> [repos dir, default the parent of gs-sim]
 
-The trace is a TSV with the header columns category, kind, repo, file, function (others are ignored).
+The trace is the tick-trace.tsv of trace-tick.py: a TSV with the header columns category, kind, repo, file, function (others are ignored).
 Category `a` runs every tick or frame (kind tick) or is a job spread over frames (kind background);
 only those are written. Regenerate after every trace, so functions that left the tick drop out.
+An empty list is the goal: no traced script is left in the tick.
 The slots are the `*_fn`, `*_cb` and `*_hook` names in gs-sim's Rust strings.
 The calls are the names gs-sim calls script by: string literals passed to `call` and friends, and names it
 caches (the identifiers given to a macro that `stringify!`s them, `StringName::from("x")`, `"x".into()`,
 `&str` constants). A name built at run time (`format!`, joined strings, data) is not seen.
-The hooks are the (script, method) pairs of `Stock::new`: Rust runs its own code unless a subclass
+The hooks are the (script, method) pairs of `Stock::new` and `Stock::inner`: Rust runs its own code unless a subclass
 overrides one. The hook classes map each addon class to the hooked or traced scripts it is or extends,
 so that the gate can tell an override in a repository that does not track the addon.
 """
@@ -37,7 +38,7 @@ def sources(gs_sim):
 MACRO = re.compile(r"\bmacro_rules!\s*(\w+)\s*(?=[({\[])")
 CACHED = re.compile(r'StringName::from\(\s*c?"([A-Za-z_]\w*)"|(?<![\w\\])"([A-Za-z_]\w*)"\s*\.into\(\)')
 CONSTANT = re.compile(r"\b(?:const|static)\s+\w+\s*:[^=;]*\bstr\b[^=;]*=([^;]*);")
-STOCK = re.compile(r"\bStock::new\(\s*([^,()]+?)\s*,\s*(&\[[^\]]*\]|(?:\w+::)*[A-Z_0-9]+\b)")
+STOCK = re.compile(r"\bStock::(?:new\(\s*([^,()]+?)|inner\(\s*\"[^\"]*?(\w+\.gd)\"\s*,\s*\"\w+\")\s*,\s*(&\[[^\]]*\]|(?:\w+::)*[A-Z_0-9]+\b)")
 LIST = re.compile(r"\b(?:const|static)\s+([A-Z_0-9]+)\s*:[^=;]*\bstr\b[^=;]*=([^;]*);")
 LITERAL = re.compile(r'"([A-Za-z_]\w*)"')
 
@@ -72,7 +73,7 @@ def cached_names(texts):
 
 
 def hook_pairs(texts):
-    """{(script file, method)} of the Stock::new lists. A macro's `$file` stands for every .gd literal of its file,
+    """{(script file, method)} of the Stock lists. A macro's `$file` stands for every .gd literal of its file,
     a list held in a constant for that constant (the file's own one, else every one of that name)."""
     anywhere = {}
     for t in texts:
@@ -82,9 +83,9 @@ def hook_pairs(texts):
     for t in texts:
         own = {name: LITERAL.findall(body) for name, body in LIST.findall(t)}
         for m in STOCK.finditer(t):
-            arg = m.group(1)
+            arg = m.group(1) or '"%s"' % m.group(2)
             scripts = re.findall(r'"(\w+\.gd)"', arg if arg.startswith('"') else t)
-            listed = m.group(2)
+            listed = m.group(3)
             name = listed.split("::")[-1]
             hooks = LITERAL.findall(listed) if listed.startswith("&") else own.get(name, anywhere.get(name, ()))
             pairs.update((s, h) for s in scripts for h in hooks)
