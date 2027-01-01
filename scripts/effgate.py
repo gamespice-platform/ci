@@ -60,13 +60,15 @@ def indent_of(line):
 _FUNC = re.compile(r"^\s*(?:static\s+)?func\s+(\w+)\s*\(")
 
 
-def functions(lines):
+def functions(lines, whole=False):
     """[(name, first_line_index, last_line_index)] for every func, nested classes included.
     A body is every following line indented deeper than the func line (blank and comment
     lines inside it count); its length is last-first+1 with trailing blanks trimmed.
     A comment at the func's own indent or shallower is in the body only when deeper code
     follows it; a run of them followed by the next func (its `##` doc, a section rule) is
-    not, or every function was charged its successor's header."""
+    not, or every function was charged its successor's header.
+    A signature closed by a line at the func's own indent (`) -> T:`) ends the function there
+    unless `whole`: the length gates' baselines count it so, the hot-path gate must not."""
     out = []
     n = len(lines)
     for i, line in enumerate(lines):
@@ -76,6 +78,12 @@ def functions(lines):
         base = indent_of(line)
         end = i
         j = i + 1
+        if whole:
+            depth = code_of(line).count("(") - code_of(line).count(")")
+            while depth > 0 and j < n:
+                depth += code_of(lines[j]).count("(") - code_of(lines[j]).count(")")
+                end = j
+                j += 1
         while j < n:
             t = lines[j]
             if t.strip() == "":

@@ -214,7 +214,7 @@ def scan_file(rel, lines, cold):
         k = "%s::%s::%s" % (rel, func, kind)
         cur[k] = cur.get(k, 0) + 1
 
-    funcs = effgate.functions(lines)
+    funcs = effgate.functions(lines, whole=True)
     owner = {}
     for name, a, b in funcs:
         for i in range(a, b + 1):

@@ -697,6 +697,79 @@ class GdHotNative(unittest.TestCase):
         self.assertNotIn("hot_hud.gd::fire::hot_gdscript", out)
         self.assertNotIn("tools/hot_t.gd::fire::hot_gdscript", out)
 
+    def strict(self, files, rel, text):
+        """What the strict ratchet says once `text` is added to an opted-in project."""
+        d = self.opted_in(files)
+        self.append(d, rel, text)
+        return run("check-gd-perf.py", d)[1]
+
+    def test_handed_to_rust(self):
+        out = self.strict({"a.gd": ""}, "a.gd", """var _n := GSSimAim.new()
+func setup() -> void:
+\t_n.bind(_build_pose)
+\t_n.bind(Callable(self, "_on_named"))
+\tget_tree().process_frame.connect(_on_frame)
+\tpressed.connect(_on_pressed)
+
+func _build_pose() -> void:
+\tvisible = true
+
+func _on_named() -> void:
+\tvisible = true
+
+func _on_frame() -> void:
+\tvisible = true
+
+func _on_pressed() -> void:
+\tvisible = true
+""")
+        for name in ("_build_pose", "_on_named", "_on_frame"):
+            self.assertIn("a.gd::%s::unported_gdscript 1 lines" % name, out)
+        self.assertNotIn("_on_pressed", out)  # an event, whatever connects it
+
+    def test_callable_slots(self):
+        text = """func setup(o) -> void:
+\to.%s = _on_step
+\to.%s = func(d):
+\t\tvisible = true
+
+func _on_step() -> void:
+\tvisible = true
+"""
+        out = self.strict({"a.gd": ""}, "a.gd", text % ("post_move_fn", "post_move_fn"))  # in rust-slots.txt
+        self.assertIn("a.gd::_on_step::unported_gdscript", out)
+        self.assertIn("a.gd::post_move_fn=lambda::unported_gdscript", out)
+        self.assertNotIn("unported", self.strict({"a.gd": ""}, "a.gd", text % ("zq_fn", "zq_fn")))
+        caller = "func tick() -> void:\n\tpass\n\tzq_fn.call()\n"  # hot script calls the slot
+        self.assertIn("a.gd::_on_step::unported_gdscript",
+                      self.strict({"a.gd": "", "b.gd": caller}, "a.gd", text % ("zq_fn", "zq_fn")))
+
+    def test_bodies_the_line_scan_missed(self):
+        out = self.strict({"a.gd": ""}, "a.gd", """func _draw() -> void: queue_redraw()
+
+func far_tick(
+\ta: int,
+) -> void:
+\tposition.x = a
+""")
+        self.assertIn("a.gd::_draw::unported_gdscript 1 lines", out)
+        self.assertIn("a.gd::far_tick::hot_gdscript 1 lines", out)
+
+    def test_traced_function(self):
+        with open(os.path.join(S, "data", "tick-functions.tsv"), encoding="utf-8") as fh:
+            rel, name = next(ln.split("\t")[:2] for ln in fh if not ln.startswith("#") and "\t_on_" in ln)
+        out = self.strict({rel: ""}, rel, "func %s() -> void:\n\tvisible = true\n" % name)
+        self.assertIn("%s::%s::unported_gdscript 1 lines" % (rel, name), out)
+
+    def test_engine_tick_only_forwards(self):
+        body = "%sfunc _process(d: float) -> void:\n%s\t_n.step(d)\n"
+        note = "# native-twin: GSSimAim.step\n"
+        warn = note + "# DO NOT WRITE ANY CODE HERE, WRITE IT IN RUST.\n"
+        guard = "\tif _n == null:\n\t\treturn\n"
+        self.assertNotIn("_process::", self.strict({"a.gd": ""}, "a.gd", body % (warn, guard)))
+        self.assertIn("_process::", self.strict({"a.gd": ""}, "a.gd", body % (note, guard)))
+        self.assertIn("_process::", self.strict({"a.gd": ""}, "a.gd", body % (warn, "\tvisible = true\n")))
+
 
 class TextureMemory(unittest.TestCase):
     @staticmethod
