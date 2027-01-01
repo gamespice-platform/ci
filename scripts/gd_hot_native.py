@@ -3,11 +3,15 @@
 It is on in every repository: a missing baseline allows nothing. There is no GDScript fallback or twin
 for Rust code.
 
-Tick code is a heuristic over the text, not a call graph:
-  - every function not matched by `cold:` in a file the hot list names, and
-  - in every other tracked script, the functions reachable by name from _process, _physics_process
-    or a tick-like name (ROOT); cold names are not followed.
-HUD scripts and examples/, tests/, tools/ are left out: they stay GDScript.
+Tick code is a heuristic over the text, not a call graph. It starts at
+  - the functions gd_hot_entries.py finds (engine callbacks, Callables handed to Rust or a frame signal,
+    functions the call-graph trace saw Rust call every tick),
+  - _process, _physics_process and tick-like names (ROOT),
+  - in the files the hot list names, the functions Rust calls by name (data/rust-calls.txt),
+  - in any file, the overrides of hooks Rust asks a subclass for; an override of a traced function is traced,
+and goes on by name to everything those reach. A function of a hot-listed file that none of this reaches
+is not tick code. HUD scripts and examples/, tests/, tools/ are left out (traced functions excepted):
+they stay GDScript.
 
 Count per function is its body lines that are not blank or comments, so a new function or a longer
 one fails and a shorter one passes. Two ratchets, each with its own baseline:
@@ -15,15 +19,16 @@ one fails and a shorter one passes. Two ratchets, each with its own baseline:
   gd-hot-native.tsv  reachability inside one file; a function with any marker (below) is skipped.
   gd-hot-strict.tsv  what the first one misses: calls followed into other files (a name only one
                      file defines), functions whose marker does not qualify, and the entry points
-                     gd_hot_entries.py finds (engine callbacks, Callables handed to Rust or a frame
-                     signal, functions the call-graph trace saw Rust call every tick) whatever their
-                     name: `cold:` does not excuse an entry point, nor do one-line bodies, property
-                     accessors, lambdas or a HUD path.
+                     whatever their name: `cold:` does not excuse one, nor do one-line bodies,
+                     property accessors, lambdas or a HUD path.
 
-A marker is a comment above the function (or on its `func` line), and it qualifies only as:
+A marker is a comment above the function (or on its `func` line; for an accessor also above its `var`),
+and it qualifies only as:
     # native-twin: GSSimClass.method   the body calls `method` and has no for/while loop
     # hot-script: hud|menu <why>       HUD or menu code
-    # hot-script: rules|hook <why>     game rules or an override hook, with no for/while loop
+    # hot-script: rules|hook <why>     game rules or an override hook. With a for/while loop it must also
+                                       say "WRITE IT IN RUST" and must not be an entry point or ROOT name
+A traced function is never excused by a hot-script marker: only a native-twin, or going away.
 A _process or _physics_process that stays only to call Rust is a native-twin whose comment also says
 "WRITE IT IN RUST", and its body is nothing but guards and that call.
 """
@@ -64,13 +69,13 @@ def marked(lines, a):
     return False
 
 
-def reachable(lines, funcs, cold):
-    """Names of the functions a tick root in this file reaches."""
+def reachable(lines, funcs, cold, seeds=None):
+    """Names of the functions `seeds` (default: the tick roots) reach inside this file."""
     bodies = {}
     for name, a, b in funcs:
         bodies.setdefault(name, []).extend(effgate.code_of(l) for l in lines[a + 1:b + 1])
     seen = set()
-    todo = [n for n in bodies if ROOT.match(n) and not cold.match(n)]
+    todo = [n for n in bodies if (ROOT.match(n) and not cold.match(n) if seeds is None else n in seeds)]
     while todo:
         n = todo.pop()
         if n in seen:
@@ -81,9 +86,35 @@ def reachable(lines, funcs, cold):
     return seen
 
 
-def scan_file(rel, lines, cold, hot, signature):
+def listed(rel, lines, funcs, cold, trace, called, hot_slots):
+    """(tick functions, entry points) of a hot-listed file: what the trace, Rust's calls by name, the engine
+    and handed-over Callables start, and what that reaches here."""
+    names = {n for n, _, _ in funcs}
+    found, filled, _ = gd_hot_entries.handed_over(lines, names)
+    for slot in hot_slots & set(filled):
+        found |= filled[slot]
+    found |= {n for n in names if gd_hot_entries.ENGINE.match(n) or (rel, n) in trace}
+    seeds = found | {n for n in names if (ROOT.match(n) or n in called) and not cold.match(n)}
+    return reachable(lines, funcs, cold, seeds), found
+
+
+def perf_hot(rel, lines, cold, signature, over=(frozenset(), {})):
+    """The functions of a hot-listed file the per-tick gd-perf kinds apply to: its tick functions less
+    those a hot-script marker shows to be cold."""
+    trace = {**gd_hot_entries.traced(), **over[1]}
     funcs = effgate.functions(lines, whole=True)
-    ticked = {n for n, _, _ in funcs if not cold.match(n)} if hot else reachable(lines, funcs, cold)
+    called = gd_hot_entries.rust_calls() | {n for r, n in over[0] if r == rel}
+    ticked, entries = listed(rel, lines, funcs, cold, trace, called, gd_hot_entries.rust_slots())
+    for name, a, b in funcs:
+        if name in ticked:
+            body = lines[signature(lines, a)[2] + 1:b + 1]
+            if cold_marker(header(lines, a), body, (rel, name) in trace, name in entries or bool(ROOT.match(name))):
+                ticked.discard(name)
+    return ticked
+
+
+def scan_file(rel, lines, cold, ticked, signature):
+    funcs = effgate.functions(lines, whole=True)
     cur = {}
     for name, a, b in funcs:
         if name not in ticked or marked(lines, a):
@@ -96,13 +127,26 @@ def scan_file(rel, lines, cold, hot, signature):
     return cur
 
 
-def measure(root, globs, cold, signature):
+def measure(root, globs, cold, signature, debt=()):
+    """`debt` is the native baseline: a function of a hot-listed file that has an entry stays counted there
+    though the trace no longer calls it tick code, or measure_strict would report recorded debt as new."""
+    called, hot_slots = gd_hot_entries.rust_calls(), gd_hot_entries.rust_slots()
+    hooked, over = gd_hot_entries.overrides(root)
+    trace = {**gd_hot_entries.traced(), **over}
     cur = {}
     for rel in effgate.gd_files(root):
         if SKIP.search(rel):
             continue
-        hot = any(fnmatch.fnmatch(rel, g) for g in globs)
-        cur.update(scan_file(rel, effgate.read_lines(root, rel), cold, hot, signature))
+        lines = effgate.read_lines(root, rel)
+        funcs = effgate.functions(lines, whole=True)
+        if any(fnmatch.fnmatch(rel, g) for g in globs):
+            ticked = listed(rel, lines, funcs, cold, trace, called, hot_slots)[0]
+            ticked |= {n for n, _, _ in funcs if not cold.match(n) and "%s::%s::hot_gdscript" % (rel, n) in debt}
+        else:
+            # Overrides start tick code whatever file they are in.
+            own = {n for r, n in [*over, *hooked] if r == rel and not cold.match(n)}
+            ticked = reachable(lines, funcs, cold, own | {n for n, _, _ in funcs if ROOT.match(n) and not cold.match(n)})
+        cur.update(scan_file(rel, lines, cold, ticked, signature))
     return cur
 
 
@@ -116,15 +160,40 @@ def header(lines, a):
     return out
 
 
-def qualified(lines, a, body):
-    """Whether the function's marker is one the strict ratchet accepts."""
+def head_of(lines, name, a):
+    """header(), and for an accessor also the block above its property's `var`."""
+    out = header(lines, a)
+    if name.startswith("@"):
+        for i in range(a - 1, -1, -1):
+            m = gd_hot_entries.MEMBER.match(gd_hot_entries.strip_comment(lines[i]))
+            if m:
+                return out + header(lines, i)
+    return out
+
+
+def cold_marker(head, body, traced, entry):
+    """Whether a hot-script marker shows the function to be cold. Never for a traced one; one with a loop
+    needs the "WRITE IT IN RUST" sentence and may not be an entry point or ROOT name, unless hud|menu."""
+    if traced:
+        return False
     loops = any(LOOP.match(l) for l in body)
-    for raw in header(lines, a):
+    warned = any(WARNING.search(l) for l in head)
+    for raw in head:
         m = REASON.search(raw)
-        if m and (m.group(1) in ("hud", "menu") or not loops):
+        if m and (m.group(1) in ("hud", "menu") or not loops or warned and not entry):
             return True
+    return False
+
+
+def qualified(lines, a, body, head, traced, entry):
+    """Whether the function's marker is one the strict ratchet accepts."""
+    if cold_marker(head, body, traced, entry):
+        return True
+    if any(LOOP.match(l) for l in body):
+        return False
+    for raw in head:
         m = TWIN.search(raw)
-        if m and not loops:
+        if m:
             method = re.compile(r"\b%s\b" % re.escape(m.group(1).split(".")[-1]))
             if any(method.search(l.split("#", 1)[0]) for l in body):
                 return not TICK_CALLBACK.match(lines[a]) or forwards(lines, a, body, method)
@@ -146,7 +215,9 @@ def count(lines, a, body, inline):
 
 def measure_strict(root, globs, cold, signature, counted):
     """{key: lines} for tick code measure() lets through: `counted` is its result."""
-    trace, hot_slots = gd_hot_entries.traced(), gd_hot_entries.rust_slots()
+    called, hot_slots = gd_hot_entries.rust_calls(), gd_hot_entries.rust_slots()
+    hooked, over = gd_hot_entries.overrides(root)
+    trace = {**gd_hot_entries.traced(), **over}
     files, owner, bodies, entries, slots, todo = {}, {}, {}, set(), {}, []
     for rel in effgate.gd_files(root):
         lines = effgate.read_lines(root, rel)
@@ -162,7 +233,8 @@ def measure_strict(root, globs, cold, signature, counted):
             for slot, names in filled.items():
                 slots.setdefault(slot, set()).update((rel, n) for n in names)
             hot = any(fnmatch.fnmatch(rel, g) for g in globs)
-            todo.extend((rel, n) for n, _, _ in funcs if (hot or ROOT.match(n)) and not cold.match(n))
+            todo.extend((rel, n) for n, _, _ in funcs
+                        if (ROOT.match(n) or hot and n in called or (rel, n) in hooked) and not cold.match(n))
         entries.update((rel, n) for n, _, _ in units if (rel, n) in trace)
         files[rel] = (lines, units)
         for name, a, b in units:
@@ -195,7 +267,10 @@ def measure_strict(root, globs, cold, signature, counted):
             if (rel, name) not in seen or "%s::%s::hot_gdscript" % (rel, name) in counted:
                 continue
             body = lines[(signature(lines, a)[2] if name.isidentifier() else a) + 1:b + 1]
-            n = 0 if qualified(lines, a, body) else count(lines, a, body, (rel, name) in entries)
+            key = (rel, name)
+            entry = key in entries or bool(ROOT.match(name))
+            ok = qualified(lines, a, body, head_of(lines, name, a), key in trace, entry)
+            n = 0 if ok else count(lines, a, body, key in entries)
             if n:
                 k = "%s::%s::unported_gdscript" % (rel, name)
                 cur[k] = cur.get(k, 0) + n

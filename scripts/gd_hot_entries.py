@@ -2,7 +2,7 @@
 
 Most ticks are Rust nodes now, and Rust calls back into script by name or through a Callable, so the
 script it runs has no _process above it and often a cold-looking name (`_build_pose`, `_on_step`).
-Three sources, each {name: why} or {(path, name): why}:
+Five sources (names, or {(path, name): why} for the trace):
 
   engine callbacks  _process, _input, _gui_input, _draw, _integrate_forces, _process_modification ...
   handed over       a function (or lambda, or Callable(obj, "name")) connected to process_frame / physics_frame / frame_pre_draw /
@@ -11,7 +11,16 @@ Three sources, each {name: why} or {(path, name): why}:
   traced            scripts/data/tick-functions.tsv: what the call-graph trace of every repository and
                     gs-sim found running per tick or frame, which one repository's text cannot show
                     (gen-tick-functions.py writes it). It is a list of what must be Rust, not a baseline:
-                    a function on it fails until it is gone or its marker qualifies.
+                    a function on it fails until it is gone or is a native-twin; no hot-script marker
+                    excuses it.
+  called by name    data/rust-calls.txt: the names gs-sim passes to `call` and friends (gen-tick-functions.py
+                    writes it). In a hot-listed file such a function is tick code unless its marker shows it
+                    is cold.
+  overrides         a function that overrides, in this repository, a hook gs-sim asks for
+                    (data/rust-hooks.txt) counts as called by name in any file; one that overrides a traced
+                    function counts as traced. The base is found by `extends`, through
+                    data/rust-hook-classes.txt when the repository does not track it. A class that takes a
+                    hook's place without extending its script is not seen.
 """
 import os
 import re
@@ -20,6 +29,11 @@ import effgate
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 DATA = os.path.join(HERE, "tick-functions.tsv")
 SLOTS = os.path.join(HERE, "rust-slots.txt")
+CALLS = os.path.join(HERE, "rust-calls.txt")
+HOOKS = os.path.join(HERE, "rust-hooks.txt")
+CLASSES = os.path.join(HERE, "rust-hook-classes.txt")
+EXTENDS = re.compile(r'^(?:class_name\s+\w+\s+)?extends\s+(?:"([^"]+)"|([\w.]+))')
+CLASS_NAME = re.compile(r"^class_name\s+(\w+)")
 ENGINE = re.compile(r"^(?:_process|_physics_process|_input|_unhandled_input|_unhandled_key_input|_shortcut_input"
                     r"|_gui_input|_draw|_integrate_forces|_process_modification(?:_with_delta)?)$")
 FRAME = r"(?:process_frame|physics_frame|frame_pre_draw|frame_post_draw)"
@@ -49,10 +63,79 @@ def traced(path=DATA):
 
 def rust_slots(path=SLOTS):
     """The names of the Callable slots gs-sim reads."""
+    return names_in(path)
+
+
+def rust_calls(path=CALLS):
+    """The names gs-sim calls script by."""
+    return names_in(path)
+
+
+def names_in(path):
     if not os.path.isfile(path):
         return set()
     with open(path, encoding="utf-8") as fh:
         return {ln.strip() for ln in fh if ln.strip() and not ln.startswith("#")}
+
+
+def declares(lines):
+    """(class_name, what the script extends: a path or a class name) of a script; None where it has none."""
+    name = base = None
+    for raw in lines:
+        m = CLASS_NAME.match(raw)
+        name = m.group(1) if m else name
+        m = EXTENDS.match(raw)
+        base = base or m and (m.group(1) or m.group(2))
+    return name, base
+
+
+def rows(path):
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as fh:
+        return [ln.rstrip("\n").split("\t") for ln in fh if ln.strip() and not ln.startswith("#")]
+
+
+def overrides(root):
+    """({(path, name)} overriding a hook gs-sim asks for, {(path, name): why} overriding a traced function)."""
+    hooks = {tuple(r) for r in rows(HOOKS)}
+    classes = {k: v.split() for k, v in rows(CLASSES)}
+    trace = {(os.path.basename(rel), name): why for (rel, name), why in traced().items()}
+    scripts, named = {}, {}
+    for rel in effgate.gd_files(root):
+        lines = effgate.read_lines(root, rel)
+        name, base = declares(lines)
+        scripts[rel] = base, {n for n, _, _ in effgate.functions(lines, whole=True)}
+        if name:
+            named[name] = rel
+
+    def bases(rel):
+        """The script files `rel` extends, nearest first; the part outside the repository comes from CLASSES."""
+        seen, base, out = {rel}, scripts[rel][0], []
+        while base:
+            if base.startswith("res://"):
+                at = base[len("res://"):]
+            elif base.endswith(".gd"):
+                at = os.path.normpath(os.path.join(os.path.dirname(rel), base))
+            else:
+                at = named.get(base)
+            if at not in scripts or at in seen:
+                key = os.path.basename(base) if base.endswith(".gd") else base
+                return [*out, *([key] if base.endswith(".gd") else []), *classes.get(key, ())]
+            seen.add(at)
+            out.append(os.path.basename(at))
+            rel, base = at, scripts[at][0]
+        return out
+
+    hooked, over = set(), {}
+    for rel, (_, funcs) in scripts.items():
+        for script in set(bases(rel)):
+            for name in funcs:
+                if (script, name) in trace:
+                    over[(rel, name)] = trace[(script, name)]
+                elif (script, name) in hooks:
+                    hooked.add((rel, name))
+    return hooked - set(over), over
 
 
 def strip_comment(raw):

@@ -15,7 +15,9 @@ Kinds, counted per function (key `path::func::kind`, count = sites, as check-fra
     untyped_param    a parameter with no `: Type` (and no `:=` default)
     no_return_type   a named func with no `-> Type`
     untyped_array    `Array` / `Dictionary` with no element type in a declaration or signature
-  per tick, hot functions only (every function not matched by `cold:`):
+  per tick, tick functions of the hot-listed files only (traced, called by name from Rust, engine and tick
+  names, handed-over Callables and what those reach; not the ones a hot-script marker shows to be cold,
+  see scripts/gd_hot_native.py):
     node_lookup      $Path, get_node*, find_child(ren), get_nodes_in_group, get_first_node_in_group
     alloc            [..] / {..} literals, Array()/Dictionary()/StringName(), .duplicate(),
                      Physics*QueryParameters3D.create/new
@@ -55,6 +57,7 @@ import os
 import re
 import sys
 import effgate
+import gd_hot_entries
 import gd_hot_native
 
 DEFAULT_COLD = (r"^(_init|_ready|_enter_tree|_exit_tree|_notification|_to_string|_get_property_list"
@@ -203,7 +206,8 @@ def dict_names(lines):
     return names
 
 
-def scan_file(rel, lines, cold):
+def scan_file(rel, lines, cold, over):
+    ticked = gd_hot_native.perf_hot(rel, lines, cold, signature, over)
     cur = {}
     dicts = dict_names(lines)
     dict_get = re.compile(r"\b(?:%s)\.(?:get|set)\s*\(" % "|".join(map(re.escape, sorted(dicts)))) if dicts else None
@@ -246,7 +250,7 @@ def scan_file(rel, lines, cold):
                 add(fname, "untyped_var", raw)
             elif BARE_ARRAY.search(rest.split("=")[0] if not rest.startswith(":=") else ""):
                 add(fname, "untyped_array", raw)
-        if not fn or cold.match(fn[0]):
+        if not fn or fn[0] not in ticked:
             continue
         name, a, b = fn
         for kind, rx in HOT_PATTERNS:
@@ -273,10 +277,11 @@ def measure(root, hot_path, files=None):
     cur = {}
     if not globs:
         return cur
+    over = gd_hot_entries.overrides(root)
     for rel in effgate.gd_files(root) if files is None else files:
         if not any(fnmatch.fnmatch(rel, g) for g in globs):
             continue
-        cur.update(scan_file(rel, effgate.read_lines(root, rel), cold))
+        cur.update(scan_file(rel, effgate.read_lines(root, rel), cold, over))
     return cur
 
 
@@ -338,7 +343,8 @@ def native_gate(a, globs, cold):
     """The gd_hot_native ratchets; on everywhere (a missing baseline allows nothing, --init-native writes both)."""
     b = argparse.Namespace(**vars(a))
     b.init = a.init_native
-    cur = gd_hot_native.measure(a.dir, globs, cold, signature)
+    debt = effgate.load_baseline(os.path.join(a.dir, gd_hot_native.BASELINE))
+    cur = gd_hot_native.measure(a.dir, globs, cold, signature, debt)
     strict = gd_hot_native.measure_strict(a.dir, globs, cold, signature, cur)
     rc = 0
     for found, label, name in ((cur, gd_hot_native.LABEL, gd_hot_native.BASELINE),

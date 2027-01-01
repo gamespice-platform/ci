@@ -560,10 +560,10 @@ class GdPerf(unittest.TestCase):
         self.assertEqual(run("check-gd-perf.py", "--init", d)[0], 0)
         self.assertEqual(run("check-gd-perf.py", d)[0], 0)
         with open(os.path.join(d, "hot_a.gd"), "a") as fh:
-            fh.write("\nfunc more(x) -> void:\n\tvar t := str(x)\n")
+            fh.write("\nfunc more_tick(x) -> void:\n\tvar t := str(x)\n")
         code, out = run("check-gd-perf.py", d)
         self.assertEqual(code, 1)
-        self.assertIn("more::string_build", out)
+        self.assertIn("more_tick::string_build", out)
 
     def _game_with_addon(self, game_hot):
         """A game repository whose addons/gs_x links into a separate addon repository."""
@@ -591,10 +591,10 @@ class GdPerf(unittest.TestCase):
         self.assertEqual(run("check-gd-perf.py", "--init", addon)[0], 0)  # the addon's own ratchet
         self.assertEqual(run("check-gd-perf.py", game)[0], 0)
         with open(os.path.join(addon, "addons/gs_x/hot_x.gd"), "a") as fh:
-            fh.write("\nfunc more(x) -> void:\n\tvar t := str(x)\n")
+            fh.write("\nfunc more_tick(x) -> void:\n\tvar t := str(x)\n")
         code, out = run("check-gd-perf.py", game)
         self.assertEqual(code, 1)
-        self.assertIn("more::string_build", out)
+        self.assertIn("more_tick::string_build", out)
         tsv = os.path.join(addon, "ci/efficiency/gd-perf.tsv")
         before = os.stat(tsv).st_mtime_ns
         run("check-gd-perf.py", "--update", game)
@@ -612,10 +612,10 @@ class GdPerf(unittest.TestCase):
         self.assertEqual(run("check-gd-perf.py", "--init", game)[0], 0)  # both kept
         self.assertEqual(run("check-gd-perf.py", game)[0], 0)
         with open(os.path.join(game, "addons/gs_x/hot_x.gd"), "a") as fh:
-            fh.write("\nfunc more(x) -> void:\n\tvar t := str(x)\n")
+            fh.write("\nfunc more_tick(x) -> void:\n\tvar t := str(x)\n")
         code, out = run("check-gd-perf.py", game)
         self.assertEqual(code, 1)
-        self.assertIn("FAIL gd-perf addons/: addons/gs_x/hot_x.gd::more::string_build", out)
+        self.assertIn("FAIL gd-perf addons/: addons/gs_x/hot_x.gd::more_tick::string_build", out)
 
 
 HOT_GD = """func _physics_process(delta: float) -> void:
@@ -684,18 +684,49 @@ class GdHotNative(unittest.TestCase):
         self.assertNotIn("a_tick::", out)
         self.assertNotIn("b_tick::", out)
 
-    def test_hot_list_hud_and_tools(self):
-        d = self.opted_in({"hot_a.gd": "", "ci/efficiency/gd-perf-hot.txt": "hot*.gd\n"})
-        for rel in ("hot_a.gd", "hot_hud.gd", "tools/hot_t.gd"):
-            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
-            self.append(d, rel, "func _on_hit() -> void:\n\tvisible = true\n\nfunc fire() -> void:\n\tvisible = true\n")
+    def test_loop_markers(self):
+        caller = "func tick() -> void:\n\tpass\n\tzq.a_load()\n\tzq.b_load()\n"
+        d = self.opted_in({"zq.gd": "", "b.gd": caller})
+        loop = "\nfunc %s() -> void:\n\tfor p in ps:\n\t\tp.visible = true\n"
+        plain = "\n# hot-script: rules map load."
+        warned = plain + " Per-tick work here: WRITE IT IN RUST."
+        self.append(d, "zq.gd", warned + loop % "a_load" + plain + loop % "b_load" + warned + loop % "c_tick")
         out = run("check-gd-perf.py", d)[1]
-        self.assertIn("gd-native: hot_a.gd::fire::hot_gdscript", out)  # hot file: every non-cold function
-        for skipped in ("_on_hit", "hot_hud", "tools/"):
-            self.assertNotIn("gd-native: " + skipped, out)
-        self.assertNotIn("hot_a.gd::_on_hit::hot_gdscript", out)
-        self.assertNotIn("hot_hud.gd::fire::hot_gdscript", out)
-        self.assertNotIn("tools/hot_t.gd::fire::hot_gdscript", out)
+        self.assertNotIn("a_load::", out)
+        for name in ("b_load", "c_tick"):  # no sentence; a tick name
+            self.assertIn("zq.gd::%s::unported_gdscript" % name, out)
+
+    def test_hot_list_hud_and_tools(self):
+        with open(os.path.join(S, "data", "rust-calls.txt"), encoding="utf-8") as fh:
+            called = next(n for n in (ln.strip() for ln in fh)
+                          if n.startswith("get_") and not n.endswith(("_tick", "_step")))
+        d = self.opted_in({"hot_a.gd": "", "ci/efficiency/gd-perf-hot.txt": "hot*.gd\n"})
+        files = ("hot_a.gd", "b.gd", "hot_hud.gd", "tools/hot_t.gd")
+        body = "".join("func %s() -> void:\n\tvisible = true\n\n" % n for n in ("_on_hit", "zq_load", called))
+        for rel in files:
+            os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+            self.append(d, rel, body)
+        out = run("check-gd-perf.py", d)[1]
+        self.assertIn("gd-native: hot_a.gd::%s::hot_gdscript" % called, out)  # hot file: what Rust calls by name
+        for name in ("zq_load", "_on_hit"):
+            self.assertNotIn(name, out)
+        for rel in files[1:]:
+            self.assertNotIn("%s::%s::hot_gdscript" % (rel, called), out)
+
+    def test_baselined_debt_of_a_hot_file_stays_counted(self):
+        d = project({"hot_a.gd": "func zq_load() -> void:\n\tvisible = true\n",
+                     "b.gd": "func tick() -> void:\n\tpass\n\tzq.zq_load()\n",
+                     "ci/efficiency/gd-perf-hot.txt": "hot*.gd\n",
+                     "ci/efficiency/gd-hot-native.tsv": "hot_a.gd::zq_load::hot_gdscript\t1\n",
+                     "ci/efficiency/gd-hot-strict.tsv": ""})
+        self.assertNotIn("zq_load::unported_gdscript", run("check-gd-perf.py", d)[1])
+
+    def test_override_of_a_hook(self):
+        with open(os.path.join(S, "data", "rust-hooks.txt"), encoding="utf-8") as fh:
+            script, hook = next(ln.split() for ln in fh if ln.startswith("gs_net_interest.gd\t_evaluate_into"))
+        out = self.strict({"a.gd": 'extends "res://addons/zq/%s"\n' % script}, "a.gd",
+                          "\nfunc %s() -> void:\n\tvisible = true\n" % hook)
+        self.assertIn("a.gd::%s::" % hook, out)
 
     def strict(self, files, rel, text):
         """What the strict ratchet says once `text` is added to an opted-in project."""
@@ -760,6 +791,8 @@ func far_tick(
             rel, name = next(ln.split("\t")[:2] for ln in fh if not ln.startswith("#") and "\t_on_" in ln)
         out = self.strict({rel: ""}, rel, "func %s() -> void:\n\tvisible = true\n" % name)
         self.assertIn("%s::%s::unported_gdscript 1 lines" % (rel, name), out)
+        marked = "# hot-script: rules round end\nfunc %s() -> void:\n\tvisible = true\n" % name
+        self.assertIn("%s::%s::unported_gdscript" % (rel, name), self.strict({rel: ""}, rel, marked))
 
     def test_engine_tick_only_forwards(self):
         body = "%sfunc _process(d: float) -> void:\n%s\t_n.step(d)\n"
