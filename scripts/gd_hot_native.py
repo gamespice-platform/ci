@@ -7,7 +7,7 @@ Tick code is a heuristic over the text, not a call graph:
   - every function not matched by `cold:` in a file the hot list names, and
   - in every other tracked script, the functions reachable by name from _process, _physics_process
     or a tick-like name (ROOT); cold names are not followed.
-HUD scripts and examples/, tests/, tools/, qa/ are left out: they stay GDScript.
+HUD scripts and examples/, tests/, tools/ are left out: they stay GDScript.
 
 Count per function is its body lines that are not blank or comments, so a new function or a longer
 one fails and a shorter one passes. Two ratchets, each with its own baseline:
@@ -37,7 +37,7 @@ LABEL = "gd-native"
 STRICT_BASELINE = "ci/efficiency/gd-hot-strict.tsv"
 STRICT_LABEL = "gd-native-strict"
 ROOT = re.compile(r"^(?:_process|_physics_process|_?(?:tick|step|simulate)(?:_\w+)?|\w+_(?:tick|step))$")
-SKIP = re.compile(r"(?:^|/)(?:examples|tests?|tools|qa)/|(?:^|[/_])hud(?=[_./])")
+SKIP = re.compile(r"(?:^|/)(?:examples|tests?|tools)/|(?:^|[/_])hud(?=[_./])")
 MARKER = re.compile(r"#\s*(?:native-twin:\s*[\w.]*\w|hot-script:\s*\S+\s+\S+)")
 NAME = re.compile(r"(?<![\w.])(?:self\.)?([A-Za-z_]\w*)")
 HINT = ("gd-native: the hot path is Rust. Write it in gs-sim, with no GDScript fallback or twin. The function that "
